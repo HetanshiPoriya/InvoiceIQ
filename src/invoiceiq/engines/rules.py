@@ -1,0 +1,412 @@
+"""The rules baseline: regex plus positional heuristics.
+
+Build the dumb thing first. This engine needs no GPU, no training data and no
+weights, and it sets the number every ML model has to beat - without it, "92%
+field F1" means nothing. It is also the fallback when no fine-tuned checkpoint
+is available, so the system always does *something*.
+
+How it works: keyword anchors ("Total", "GSTIN", "Invoice No") on each visual
+line, then take the value to the right of (or below) the anchor. Expect roughly
+50-70% field accuracy: it is fine on the layouts it was tuned against and falls
+apart on new ones, which is the whole argument for a layout model.
+"""
+
+from __future__ import annotations
+
+import re
+
+from invoiceiq.document import Page, Word
+from invoiceiq.engines.base import ExtractionEngine
+from invoiceiq.ocr.reading_order import group_into_lines, line_text
+from invoiceiq.postprocess.line_items import table_region
+from invoiceiq.postprocess.normalize import GSTIN_PATTERN, parse_amount
+from invoiceiq.schema import ExtractedField, InvoiceExtraction, LineItem, Source, union_box
+
+GSTIN_RE = re.compile(r"\b\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b")
+GSTIN_LOOSE_RE = re.compile(r"\b[0-9O]{2}[A-Z]{5}[0-9OILSB]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b", re.IGNORECASE)
+INVOICE_NO_RE = re.compile(
+    # Longest alternative first, and \b on both sides, so "inv" cannot match
+    # inside "Invoice" and capture the remainder of the word.
+    r"\b(?:tax\s+invoice|invoice|bill|inv)\b\.?\s*(?:no|number|num|#)?\b\.?\s*[:\-#]\s*"
+    r"([A-Z0-9][A-Z0-9/\-_]{2,})",
+    re.IGNORECASE,
+)
+DATE_RE = re.compile(
+    r"\b(\d{1,2}[./\-]\d{1,2}[./\-]\d{2,4}"
+    r"|\d{4}[./\-]\d{1,2}[./\-]\d{1,2}"
+    r"|\d{1,2}[\s\-]*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*[\s\-,]*\d{2,4})\b",
+    re.IGNORECASE,
+)
+AMOUNT_TOKEN_RE = re.compile(r"^[\u20b9]?[\d,]+(?:\.\d{1,2})?$")
+HSN_RE = re.compile(r"^\d{4,8}$")
+PERCENT_RE = re.compile(r"^(\d{1,2}(?:\.\d{1,2})?)\s*%?$")
+
+# Anchor keywords per money field, most specific first. "Total" is matched last
+# on purpose: "Sub Total" and "Total Tax" contain it.
+AMOUNT_ANCHORS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("subtotal", ("sub total", "subtotal", "sub-total", "taxable value", "taxable amount", "gross amount")),
+    ("discount", ("discount", "less discount")),
+    ("cgst", ("cgst", "central gst", "c.gst")),
+    ("sgst", ("sgst", "state gst", "s.gst", "utgst")),
+    ("igst", ("igst", "integrated gst", "i.gst")),
+    ("cess", ("cess",)),
+    ("round_off", ("round off", "rounding", "round-off", "roundoff")),
+    ("total", ("grand total", "total amount", "net amount", "amount payable", "invoice total", "total")),
+)
+STOP_LINE_KEYWORDS = ("sub total", "subtotal", "taxable", "total", "cgst", "sgst", "igst")
+WORDS_ANCHORS = ("amount in words", "rupees in words", "in words", "amount (in words)")
+
+
+def _field(words: list[Word], confidence: float, source: Source = Source.RULE) -> ExtractedField:
+    boxes = [w.bbox for w in words if w.bbox]
+    return ExtractedField(
+        value=" ".join(w.text for w in words),
+        confidence=confidence,
+        bbox=union_box(boxes) if boxes else None,
+        page=words[0].page if words else 0,
+        source=source,
+    )
+
+
+def _amount_words_on_line(line: list[Word]) -> list[Word]:
+    return [w for w in line if AMOUNT_TOKEN_RE.match(w.text.replace(" ", ""))]
+
+
+class RulesEngine(ExtractionEngine):
+    """Regex + keyword-anchor extraction. No model, no training."""
+
+    name = "rules"
+
+    #: Confidence attached to rule hits. Deliberately modest: a regex match is
+    #: evidence, not certainty, and these feed the same auto-approve threshold
+    #: as the models' probabilities.
+    ANCHOR_CONFIDENCE = 0.72
+    PATTERN_CONFIDENCE = 0.80
+    WEAK_CONFIDENCE = 0.50
+
+    def extract(self, pages: list[Page]) -> InvoiceExtraction:
+        extraction = InvoiceExtraction()
+        all_words = [w for p in pages for w in (p.words or [])]
+        if not all_words:
+            return extraction
+
+        lines = group_into_lines(all_words)
+        self._extract_gstins(extraction, all_words, lines)
+        self._extract_invoice_number(extraction, lines)
+        self._extract_dates(extraction, lines)
+        self._extract_amounts(extraction, lines)
+        self._extract_vendor_name(extraction, pages, lines)
+        self._extract_amount_in_words(extraction, lines)
+        self._extract_place_of_supply(extraction, lines)
+        extraction.line_items = self._extract_line_items(pages, all_words)
+        return extraction
+
+    # -- fields ---------------------------------------------------------------
+
+    def _extract_gstins(
+        self, extraction: InvoiceExtraction, words: list[Word], lines: list[list[Word]]
+    ) -> None:
+        """First GSTIN on the page is the vendor's; a second one is the buyer's.
+
+        Printed layout backs the heuristic up: the supplier's details head the
+        invoice, the recipient's follow. An explicit label wins over position.
+        """
+        found: list[tuple[Word, bool]] = []  # (word, labelled_as_buyer)
+        for line in lines:
+            text = line_text(line)
+            lowered = text.lower()
+            is_buyer_line = any(
+                kw in lowered
+                for kw in ("buyer", "bill to", "billed to", "ship to", "consignee", "recipient", "customer")
+            )
+            for match in GSTIN_RE.finditer(text.upper()):
+                anchor = self._word_containing(line, match.group(0))
+                if anchor is not None:
+                    found.append((anchor, is_buyer_line))
+
+        if not found:  # retry with the OCR-tolerant pattern
+            for word in words:
+                if GSTIN_LOOSE_RE.fullmatch(word.text.strip()):
+                    found.append((word, False))
+
+        buyer = next((w for w, is_buyer in found if is_buyer), None)
+        vendor = next((w for w, is_buyer in found if not is_buyer), None)
+        if vendor is None and buyer is not None and len(found) == 1:
+            vendor, buyer = buyer, None  # a single labelled GSTIN is still the vendor's
+        if vendor is None and found:
+            vendor = found[0][0]
+        if buyer is None and len(found) > 1:
+            buyer = next((w for w, _ in found if w is not vendor), None)
+
+        confidence = (
+            self.PATTERN_CONFIDENCE
+            if vendor is not None and GSTIN_PATTERN.match(vendor.text.upper())
+            else self.WEAK_CONFIDENCE
+        )
+        if vendor is not None:
+            extraction.vendor_gstin = _field([vendor], confidence)
+        if buyer is not None:
+            extraction.buyer_gstin = _field([buyer], confidence)
+
+    @staticmethod
+    def _word_containing(line: list[Word], needle: str) -> Word | None:
+        key = needle.replace(" ", "").upper()
+        for word in line:
+            if word.text.replace(" ", "").upper() in key and len(word.text) >= 8:
+                return word
+        # The GSTIN was split across tokens: return a synthetic merged word.
+        parts = [w for w in line if w.text.replace(" ", "").upper() in key]
+        if parts:
+            return Word(
+                text=needle,
+                bbox=union_box([w.bbox for w in parts]),
+                conf=min(w.conf for w in parts),
+                page=parts[0].page,
+            )
+        return None
+
+    def _extract_invoice_number(self, extraction: InvoiceExtraction, lines: list[list[Word]]) -> None:
+        for line in lines:
+            text = line_text(line)
+            match = INVOICE_NO_RE.search(text)
+            if not match:
+                continue
+            value = match.group(1).strip(":-#")
+            if DATE_RE.fullmatch(value) or len(value) < 3:
+                continue
+            anchor = next(
+                (w for w in line if value.upper() in w.text.upper() or w.text.upper() in value.upper()),
+                None,
+            )
+            extraction.invoice_number = ExtractedField(
+                value=value,
+                confidence=self.ANCHOR_CONFIDENCE,
+                bbox=anchor.bbox if anchor else None,
+                page=line[0].page,
+                source=Source.RULE,
+            )
+            return
+
+    def _extract_dates(self, extraction: InvoiceExtraction, lines: list[list[Word]]) -> None:
+        invoice_date: ExtractedField | None = None
+        due_date: ExtractedField | None = None
+
+        for line in lines:
+            text = line_text(line)
+            lowered = text.lower()
+            match = DATE_RE.search(text)
+            if not match:
+                continue
+            anchor = next((w for w in line if match.group(0).split()[0] in w.text), None)
+            field = ExtractedField(
+                value=match.group(0),
+                confidence=self.ANCHOR_CONFIDENCE if "date" in lowered else self.WEAK_CONFIDENCE,
+                bbox=anchor.bbox if anchor else None,
+                page=line[0].page,
+                source=Source.RULE,
+            )
+            if "due" in lowered and due_date is None:
+                due_date = field
+            elif invoice_date is None or (
+                "date" in lowered and invoice_date.confidence < self.ANCHOR_CONFIDENCE
+            ):
+                if "due" not in lowered:
+                    invoice_date = field
+
+        if invoice_date is not None:
+            extraction.invoice_date = invoice_date
+        if due_date is not None:
+            extraction.due_date = due_date
+
+    def _extract_amounts(self, extraction: InvoiceExtraction, lines: list[list[Word]]) -> None:
+        """For each money field, find its anchor line and take the last amount on it.
+
+        Invoices print ``Label .......... value`` with the value flush right, so
+        the rightmost numeric token on the anchor line is the value. Where the
+        anchor line has no number (a two-column summary block), the nearest
+        amount below is used.
+        """
+        assigned: set[int] = set()  # ids of words already claimed by a field
+
+        for field_name, keywords in AMOUNT_ANCHORS:
+            existing = getattr(extraction, field_name, None)
+            if existing is not None and existing.present:
+                continue
+            best: tuple[float, ExtractedField, Word] | None = None
+
+            for index, line in enumerate(lines):
+                lowered = line_text(line).lower()
+                keyword = next((k for k in keywords if k in lowered), None)
+                if keyword is None:
+                    continue
+                # "Total" must not match inside "Sub Total" / "Total Tax".
+                if field_name == "total" and any(
+                    other in lowered for other in ("sub total", "subtotal", "total tax", "total gst")
+                ):
+                    continue
+
+                amounts = [w for w in _amount_words_on_line(line) if id(w) not in assigned]
+                if not amounts and index + 1 < len(lines):
+                    amounts = [
+                        w for w in _amount_words_on_line(lines[index + 1]) if id(w) not in assigned
+                    ]
+                if not amounts:
+                    continue
+
+                candidate = amounts[-1]  # flush-right value
+                score = len(keyword) + (1.0 if lowered.startswith(keyword) else 0.0)
+                field = _field([candidate], self.ANCHOR_CONFIDENCE)
+                if best is None or score > best[0]:
+                    best = (score, field, candidate)
+
+            if best is not None:
+                setattr(extraction, field_name, best[1])
+                assigned.add(id(best[2]))
+
+        # Last resort for the total: the largest *decimal* amount in the bottom
+        # third of the page. Requiring the decimals matters - a bare integer down
+        # there is far more often an HSN code or a quantity than a rupee total.
+        if not extraction.total.present and lines:
+            tail = lines[int(len(lines) * 0.6) :]
+            candidates = [
+                w for line in tail for w in _amount_words_on_line(line) if "." in w.text
+            ]
+            if candidates:
+                largest = max(candidates, key=lambda w: parse_amount(w.text) or 0)
+                extraction.total = _field([largest], self.WEAK_CONFIDENCE)
+
+    def _extract_vendor_name(
+        self, extraction: InvoiceExtraction, pages: list[Page], lines: list[list[Word]]
+    ) -> None:
+        """The vendor name is the business name printed at the top of page 1.
+
+        Scored by: near the top, mostly letters, reasonably long, and not one of
+        the boilerplate headings ("TAX INVOICE") that sit in the same place.
+        """
+        if not pages:
+            return
+        page_height = max(pages[0].height, 1)
+        boilerplate = (
+            "tax invoice", "invoice", "bill of supply", "gstin", "original", "duplicate",
+            "triplicate", "recipient", "cash memo", "retail invoice", "estimate", "quotation",
+        )
+        best: tuple[float, list[Word]] | None = None
+
+        for line in lines[:12]:
+            if line[0].page != 0:
+                continue
+            text = line_text(line).strip()
+            lowered = text.lower()
+            if len(text) < 4 or lowered in boilerplate or any(lowered == b for b in boilerplate):
+                continue
+            if GSTIN_RE.search(text.upper()) or DATE_RE.search(text):
+                continue
+            letters = sum(c.isalpha() for c in text)
+            if letters < len(text) * 0.6:
+                continue
+            top_ratio = 1.0 - min(line[0].cy / page_height, 1.0)
+            score = top_ratio * 2 + min(letters / 30, 1.0)
+            if any(b in lowered for b in boilerplate):
+                score -= 1.0
+            if text.isupper():
+                score += 0.3  # business names are usually set in caps at the top
+            if best is None or score > best[0]:
+                best = (score, line)
+
+        if best is not None:
+            extraction.vendor_name = _field(best[1], self.ANCHOR_CONFIDENCE)
+
+    def _extract_amount_in_words(
+        self, extraction: InvoiceExtraction, lines: list[list[Word]]
+    ) -> None:
+        for index, line in enumerate(lines):
+            lowered = line_text(line).lower()
+            if not any(a in lowered for a in WORDS_ANCHORS):
+                continue
+            text = line_text(line)
+            after = re.split(r"(?i)in\s+words\s*[:\-]?", text, maxsplit=1)
+            value = after[1].strip() if len(after) > 1 and after[1].strip() else None
+            words = line
+            if value is None and index + 1 < len(lines):
+                words = lines[index + 1]
+                value = line_text(words).strip()
+            if value:
+                extraction.amount_in_words = ExtractedField(
+                    value=value,
+                    confidence=self.ANCHOR_CONFIDENCE,
+                    bbox=union_box([w.bbox for w in words]),
+                    page=words[0].page,
+                    source=Source.RULE,
+                )
+                return
+
+    def _extract_place_of_supply(
+        self, extraction: InvoiceExtraction, lines: list[list[Word]]
+    ) -> None:
+        for line in lines:
+            text = line_text(line)
+            match = re.search(r"(?i)place\s+of\s+supply\s*[:\-]?\s*(.+)", text)
+            if match and match.group(1).strip():
+                extraction.place_of_supply = ExtractedField(
+                    value=match.group(1).strip(),
+                    confidence=self.ANCHOR_CONFIDENCE,
+                    bbox=union_box([w.bbox for w in line]),
+                    page=line[0].page,
+                    source=Source.RULE,
+                )
+                return
+
+    # -- line items -----------------------------------------------------------
+
+    def _extract_line_items(self, pages: list[Page], all_words: list[Word]) -> list[LineItem]:
+        """Read the item table between its header row and the totals block.
+
+        Columns are inferred per row from token shape - HSN codes are 4-8
+        digits, percentages end in %, the rightmost amount is the line amount -
+        which is exactly the brittleness a layout model removes.
+        """
+        region = table_region(all_words)
+        if region is None:
+            return []
+        x1, y1, x2, y2 = region
+        body = [w for w in all_words if y1 < w.cy <= y2 and x1 - 5 <= w.cx <= x2 + 5]
+        items: list[LineItem] = []
+
+        for line in group_into_lines(body):
+            text = line_text(line)
+            lowered = text.lower()
+            if any(kw in lowered for kw in STOP_LINE_KEYWORDS):
+                break  # the totals block starts here
+            amounts = _amount_words_on_line(line)
+            if not amounts:
+                continue
+
+            description_words = [
+                w
+                for w in line
+                if not AMOUNT_TOKEN_RE.match(w.text)
+                and not HSN_RE.match(w.text)
+                and not PERCENT_RE.match(w.text)
+            ]
+            if not description_words:
+                continue
+
+            hsn = next((w for w in line if HSN_RE.match(w.text)), None)
+            rate = next((w for w in line if w.text.endswith("%") and PERCENT_RE.match(w.text)), None)
+            numeric = [w for w in amounts if w is not hsn]
+            amount = numeric[-1] if numeric else None
+            unit_price = numeric[-2] if len(numeric) >= 2 else None
+            quantity = numeric[-3] if len(numeric) >= 3 else None
+
+            items.append(
+                LineItem(
+                    description=_field(description_words, self.WEAK_CONFIDENCE),
+                    hsn_sac=_field([hsn], self.ANCHOR_CONFIDENCE) if hsn else None,
+                    quantity=_field([quantity], self.WEAK_CONFIDENCE) if quantity else None,
+                    unit_price=_field([unit_price], self.WEAK_CONFIDENCE) if unit_price else None,
+                    tax_rate=_field([rate], self.ANCHOR_CONFIDENCE) if rate else None,
+                    amount=_field([amount], self.WEAK_CONFIDENCE) if amount else ExtractedField.empty(),
+                )
+            )
+
+        return [i for i in items if not i.is_empty]

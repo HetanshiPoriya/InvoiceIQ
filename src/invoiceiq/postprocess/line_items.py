@@ -1,0 +1,167 @@
+"""Grouping item-level words into table rows.
+
+LayoutLMv3 knows a word is an ``ITEM_AMOUNT``; it does not know *which row* the
+amount belongs to. Rows are recovered geometrically: item words whose vertical
+centres sit within roughly half a line height belong to the same row.
+
+Two wrinkles from real invoices:
+
+* **Multi-line descriptions.** A row carrying only a description and no amount
+  is a continuation of the row above, not a new item.
+* **Multi-page tables.** Rows are clustered per page, then concatenated in page
+  order.
+"""
+
+from __future__ import annotations
+
+from invoiceiq.config import get_labels
+from invoiceiq.document import Word
+from invoiceiq.postprocess.bio_grouping import Entity
+from invoiceiq.schema import ExtractedField, LineItem, Source
+
+_ITEM_FIELD_BY_LABEL: dict[str, str] = {}
+
+
+def _item_field_map() -> dict[str, str]:
+    global _ITEM_FIELD_BY_LABEL
+    if not _ITEM_FIELD_BY_LABEL:
+        _ITEM_FIELD_BY_LABEL = {
+            spec["label"]: spec["name"] for spec in get_labels().item_fields
+        }
+    return _ITEM_FIELD_BY_LABEL
+
+
+def _median_height(entities: list[Entity]) -> float:
+    heights = sorted(w.height for e in entities for w in e.words if w.height > 0)
+    return heights[len(heights) // 2] if heights else 12.0
+
+
+def cluster_rows(entities: list[Entity], tolerance: float = 0.6) -> list[list[Entity]]:
+    """Cluster item entities into rows by vertical position, per page."""
+    if not entities:
+        return []
+    threshold = max(_median_height(entities) * tolerance, 3.0)
+    rows: list[list[Entity]] = []
+
+    for entity in sorted(entities, key=lambda e: (e.page, e.cy)):
+        for row in rows:
+            same_page = row[0].page == entity.page
+            if same_page and abs(_row_cy(row) - entity.cy) <= threshold:
+                row.append(entity)
+                break
+        else:
+            rows.append([entity])
+
+    for row in rows:
+        row.sort(key=lambda e: (e.bbox or [0])[0])
+    rows.sort(key=lambda row: (row[0].page, _row_cy(row)))
+    return rows
+
+
+def _row_cy(row: list[Entity]) -> float:
+    return sum(e.cy for e in row) / len(row)
+
+
+def _field_from(entity: Entity, source: Source = Source.MODEL) -> ExtractedField:
+    return ExtractedField(
+        value=entity.text,
+        confidence=entity.confidence,
+        bbox=entity.bbox,
+        page=entity.page,
+        source=source,
+    )
+
+
+def rows_to_line_items(
+    rows: list[list[Entity]], *, merge_continuations: bool = True
+) -> list[LineItem]:
+    """Turn clustered rows into ``LineItem`` objects."""
+    field_map = _item_field_map()
+    items: list[LineItem] = []
+
+    for row in rows:
+        values: dict[str, ExtractedField] = {}
+        for entity in row:
+            name = field_map.get(entity.label)
+            if name is None:
+                continue
+            if name in values:
+                # Same field twice in one row (a wrapped description): append.
+                existing = values[name]
+                values[name] = ExtractedField(
+                    value=f"{existing.value} {entity.text}".strip(),
+                    confidence=min(existing.confidence, entity.confidence),
+                    bbox=existing.bbox,
+                    page=existing.page,
+                    source=existing.source,
+                )
+            else:
+                values[name] = _field_from(entity)
+
+        if not values:
+            continue
+
+        item = LineItem(
+            description=values.get("description", ExtractedField.empty()),
+            hsn_sac=values.get("hsn_sac"),
+            quantity=values.get("quantity"),
+            unit_price=values.get("unit_price"),
+            tax_rate=values.get("tax_rate"),
+            amount=values.get("amount", ExtractedField.empty()),
+        )
+
+        # A description-only row continues the previous item's description.
+        is_continuation = (
+            merge_continuations
+            and items
+            and item.description.present
+            and not item.amount.present
+            and item.quantity is None
+            and item.unit_price is None
+        )
+        if is_continuation:
+            previous = items[-1]
+            previous.description = ExtractedField(
+                value=f"{previous.description.value} {item.description.value}".strip(),
+                confidence=min(previous.description.confidence, item.description.confidence),
+                bbox=previous.description.bbox,
+                page=previous.description.page,
+                source=previous.description.source,
+            )
+            continue
+
+        items.append(item)
+
+    return [i for i in items if not i.is_empty]
+
+
+def extract_line_items(entities: list[Entity], tolerance: float = 0.6) -> list[LineItem]:
+    """Item entities -> line items, in one call."""
+    field_map = _item_field_map()
+    item_entities = [e for e in entities if e.label in field_map]
+    return rows_to_line_items(cluster_rows(item_entities, tolerance))
+
+
+def table_region(words: list[Word], header_keywords: tuple[str, ...] = ("description", "qty", "hsn", "amount", "particulars", "rate")) -> list[int] | None:
+    """Rough bounding box of the item table, from its header row.
+
+    Used to discard item-looking words printed outside the table (terms and
+    conditions often contain numbers that read like amounts). A proper solution
+    is Table Transformer detection; this keyword heuristic covers most layouts
+    at no inference cost.
+    """
+    if not words:
+        return None
+    from invoiceiq.ocr.reading_order import group_into_lines
+
+    lines = group_into_lines(words)
+    for i, line in enumerate(lines):
+        text = " ".join(w.text.lower() for w in line)
+        if sum(kw in text for kw in header_keywords) >= 2:
+            below = [w for line2 in lines[i:] for w in line2]
+            xs1 = min(w.bbox[0] for w in below)
+            ys1 = min(w.bbox[1] for w in line)
+            xs2 = max(w.bbox[2] for w in below)
+            ys2 = max(w.bbox[3] for w in below)
+            return [xs1, ys1, xs2, ys2]
+    return None
