@@ -1,0 +1,243 @@
+"""Constraint-based correction: let the arithmetic fix the model.
+
+When the totals do not add up, the usual cause is one misread field - the model
+picked the subtotal as the total, or OCR turned an 8 into a 3. But the invoice
+over-determines itself: subtotal, each tax head and the total are linked by an
+equation, and the amount is also printed in words. So instead of sending the
+document straight to a human, try the runner-up candidates for each amount
+field and keep the combination that satisfies the arithmetic.
+
+Two things keep this honest:
+
+* a correction is applied only when it turns a failing check into a passing
+  one, never to make a number "look nicer";
+* every change is recorded as a ``Correction`` with a reason, and the field's
+  provenance becomes ``rule``, so the review UI can show what was touched.
+
+This is worth several points of document-level exact match, and it is the part
+of the system that is easiest to explain: the rules are not just a grader, they
+are a solver.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from itertools import product
+
+from invoiceiq.config import GstConfig, get_gst_config
+from invoiceiq.postprocess.normalize import parse_amount
+from invoiceiq.schema import (
+    Correction,
+    ExtractedField,
+    InvoiceExtraction,
+    NormalizedInvoice,
+    Source,
+)
+from invoiceiq.validation.gstin import repair_gstin
+from invoiceiq.validation.totals import expected_total
+from invoiceiq.validation.words_to_number import words_to_number
+
+ZERO = Decimal("0")
+
+#: Amount fields worth re-deciding, in the order their candidates are tried.
+CORRECTABLE = ("total", "subtotal", "cgst", "sgst", "igst")
+
+
+def correct_gstins(extraction: InvoiceExtraction) -> list[Correction]:
+    """Repair GSTINs whose checksum fails, where the fix is unambiguous."""
+    corrections: list[Correction] = []
+    for field_name in ("vendor_gstin", "buyer_gstin"):
+        field = getattr(extraction, field_name, None)
+        if field is None or not field.value:
+            continue
+        repaired, changed = repair_gstin(field.value)
+        if changed and repaired:
+            corrections.append(
+                Correction(
+                    field=field_name,
+                    old_value=field.value,
+                    new_value=repaired,
+                    reason="GSTIN checksum failed; exactly one OCR-confusion variant is valid",
+                    source=Source.RULE,
+                )
+            )
+            field.value = repaired
+            field.source = Source.RULE
+    return corrections
+
+
+def correct_total_from_words(
+    extraction: InvoiceExtraction, invoice: NormalizedInvoice, config: GstConfig | None = None
+) -> list[Correction]:
+    """Trust the amount in words when it disagrees with the digits and the
+    components agree with the words.
+
+    The words are an independent reading of the same number, so when they match
+    the computed total the digits are the thing that is wrong.
+    """
+    config = config or get_gst_config()
+    if not invoice.amount_in_words or invoice.total is None:
+        return []
+    from_words = words_to_number(invoice.amount_in_words)
+    if from_words is None or abs(from_words - invoice.total) <= config.tol("total"):
+        return []
+
+    computed = expected_total(invoice)
+    if computed is None or abs(computed - from_words) > config.tol("total"):
+        return []  # the words do not agree with the components either
+
+    old = extraction.total.value
+    extraction.total = ExtractedField(
+        value=f"{from_words:.2f}",
+        confidence=max(extraction.total.confidence, 0.85),
+        bbox=extraction.total.bbox,
+        page=extraction.total.page,
+        source=Source.RULE,
+    )
+    return [
+        Correction(
+            field="total",
+            old_value=old,
+            new_value=f"{from_words:.2f}",
+            reason="Amount in words agrees with the computed total; the printed digits do not",
+            source=Source.RULE,
+        )
+    ]
+
+
+def _candidate_values(
+    field_name: str, extraction: InvoiceExtraction, candidates: dict[str, list[str]]
+) -> list[Decimal | None]:
+    """Current value first, then alternatives the engine offered."""
+    field = getattr(extraction, field_name, None)
+    values: list[Decimal | None] = []
+    current = parse_amount(field.value) if field is not None else None
+    values.append(current)
+    for raw in candidates.get(field_name, []):
+        parsed = parse_amount(raw)
+        if parsed is not None and parsed not in values:
+            values.append(parsed)
+    return values
+
+
+def _arithmetic_error(invoice: NormalizedInvoice) -> Decimal:
+    """How far the invoice is from adding up. Zero means consistent."""
+    error = ZERO
+    expected = expected_total(invoice)
+    if expected is not None and invoice.total is not None:
+        error += abs(expected - invoice.total)
+    amounts = [i.amount for i in invoice.line_items if i.amount is not None]
+    if amounts and invoice.subtotal is not None:
+        error += abs(sum(amounts, ZERO) - invoice.subtotal)
+    if invoice.cgst and invoice.sgst:
+        error += abs(invoice.cgst - invoice.sgst)
+    return error
+
+
+def solve_amounts(
+    extraction: InvoiceExtraction,
+    invoice: NormalizedInvoice,
+    candidates: dict[str, list[str]] | None = None,
+    config: GstConfig | None = None,
+) -> list[Correction]:
+    """Search candidate amounts for the combination that adds up.
+
+    Search space is deliberately tiny - at most the top few candidates for five
+    fields - so this costs microseconds, not a second inference pass.
+    """
+    config = config or get_gst_config()
+    candidates = candidates or {}
+    baseline_error = _arithmetic_error(invoice)
+    if baseline_error <= config.tol("total"):
+        return []  # already consistent; leave it alone
+
+    fields = [name for name in CORRECTABLE if getattr(extraction, name, None) is not None]
+    options = {name: _candidate_values(name, extraction, candidates) for name in fields}
+
+    # Derive a missing/mismatched total from the components, and vice versa.
+    derived_total = expected_total(invoice)
+    if derived_total is not None and derived_total not in options.get("total", []):
+        options.setdefault("total", []).append(derived_total)
+    if invoice.total is not None:
+        derived_subtotal = invoice.total - invoice.tax_total + (invoice.discount or ZERO) - (
+            invoice.round_off or ZERO
+        )
+        if derived_subtotal not in options.get("subtotal", []):
+            options.setdefault("subtotal", []).append(derived_subtotal)
+
+    names = [n for n in options if len(options[n]) > 1]
+    if not names:
+        return []
+
+    best_error = baseline_error
+    best_assignment: dict[str, Decimal | None] | None = None
+
+    for combo in product(*(options[name] for name in names)):
+        trial = invoice.model_copy(deep=True)
+        assignment = dict(zip(names, combo, strict=True))
+        for name, value in assignment.items():
+            setattr(trial, name, value)
+        error = _arithmetic_error(trial)
+        if error < best_error:
+            best_error, best_assignment = error, assignment
+
+    if best_assignment is None or best_error > config.tol("total"):
+        return []  # no combination makes the invoice consistent
+
+    corrections: list[Correction] = []
+    for name, value in best_assignment.items():
+        field = getattr(extraction, name, None)
+        if field is None or value is None:
+            continue
+        new_value = f"{value:.2f}"
+        if field.value == new_value:
+            continue
+        corrections.append(
+            Correction(
+                field=name,
+                old_value=field.value,
+                new_value=new_value,
+                reason=(
+                    f"Arithmetic error fell from {baseline_error} to {best_error} "
+                    "with this value"
+                ),
+                source=Source.RULE,
+            )
+        )
+        field.value = new_value
+        field.source = Source.RULE
+        # A rule-derived value is consistent but unverified on the page: cap the
+        # confidence so it cannot push a document into auto-approval on its own.
+        field.confidence = min(field.confidence, 0.80)
+
+    return corrections
+
+
+def apply_corrections(
+    extraction: InvoiceExtraction,
+    invoice: NormalizedInvoice,
+    candidates: dict[str, list[str]] | None = None,
+    config: GstConfig | None = None,
+) -> tuple[NormalizedInvoice, list[Correction]]:
+    """Run every correction strategy; returns the re-normalized invoice.
+
+    Ordering matters: GSTINs first (cheap and independent), then the words
+    check, then the arithmetic search, which benefits from the other two having
+    already settled what they can.
+    """
+    from invoiceiq.postprocess.normalize import normalize
+
+    config = config or get_gst_config()
+    corrections = correct_gstins(extraction)
+    if corrections:
+        invoice = normalize(extraction)
+
+    corrections += correct_total_from_words(extraction, invoice, config)
+    if corrections:
+        invoice = normalize(extraction)
+
+    corrections += solve_amounts(extraction, invoice, candidates, config)
+    if corrections:
+        invoice = normalize(extraction)
+
+    return invoice, corrections

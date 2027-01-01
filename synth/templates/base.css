@@ -1,0 +1,72 @@
+/* Shared skeleton. Each theme overrides the variables and a few rules, which
+   is what turns 4 structural templates into 20+ visually distinct layouts. */
+@page { size: A4; margin: var(--page-margin, 14mm); }
+
+* { box-sizing: border-box; }
+
+body {
+  font-family: var(--font-body, "DejaVu Sans", Arial, sans-serif);
+  font-size: var(--font-size, 9.5pt);
+  color: var(--ink, #111);
+  line-height: 1.35;
+}
+
+.header { display: flex; justify-content: space-between; align-items: flex-start; }
+.vendor-name {
+  font-family: var(--font-display, inherit);
+  font-size: var(--vendor-size, 17pt);
+  font-weight: 700;
+  letter-spacing: var(--vendor-spacing, 0);
+  text-transform: var(--vendor-case, none);
+  color: var(--accent, #111);
+}
+.vendor-block { max-width: 62%; }
+.doc-title {
+  font-size: var(--title-size, 12pt);
+  font-weight: 700;
+  text-align: var(--title-align, center);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin: var(--title-margin, 8px 0);
+  padding: var(--title-padding, 4px 0);
+  border-top: var(--title-rule, none);
+  border-bottom: var(--title-rule, none);
+  background: var(--title-bg, transparent);
+  color: var(--title-ink, inherit);
+}
+.meta { display: flex; justify-content: space-between; gap: 12px; margin: 8px 0; }
+.meta .box { flex: 1; padding: var(--box-padding, 6px 8px); border: var(--box-border, 1px solid #999); }
+.label { color: var(--muted, #555); }
+.party-name { font-weight: 700; }
+
+table.items { width: 100%; border-collapse: collapse; margin-top: 10px; }
+table.items th {
+  background: var(--thead-bg, #eee);
+  color: var(--thead-ink, #111);
+  text-align: left;
+  padding: var(--cell-padding, 5px 6px);
+  border: var(--cell-border, 1px solid #999);
+  font-size: var(--thead-size, 9pt);
+}
+table.items td {
+  padding: var(--cell-padding, 5px 6px);
+  border: var(--cell-border, 1px solid #999);
+  vertical-align: top;
+}
+table.items tbody tr:nth-child(even) { background: var(--stripe, transparent); }
+.num { text-align: right; white-space: nowrap; }
+
+.totals { margin-top: 10px; display: flex; justify-content: flex-end; }
+.totals table { border-collapse: collapse; min-width: var(--totals-width, 58mm); }
+.totals td { padding: var(--cell-padding, 4px 8px); border: var(--totals-border, none); }
+.totals td.num { text-align: right; }
+.totals tr.grand td {
+  font-weight: 700;
+  font-size: var(--grand-size, 11pt);
+  border-top: 1.5px solid var(--accent, #111);
+  border-bottom: var(--grand-underline, 1.5px double #111);
+}
+.words { margin-top: 8px; font-size: var(--words-size, 9pt); }
+.footer { margin-top: 16px; display: flex; justify-content: space-between; font-size: 8pt; color: var(--muted, #555); }
+.sign { margin-top: 26px; text-align: right; }
+.terms { margin-top: 10px; font-size: 7.5pt; color: var(--muted, #666); }

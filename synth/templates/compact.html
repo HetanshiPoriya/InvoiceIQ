@@ -1,0 +1,49 @@
+{# Dense single-column layout: thermal-printer and kirana-shop style receipts,
+   where labels and values sit on the same line with dot leaders. #}
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>{{ css }}</style></head>
+<body>
+  <div style="text-align:center">
+    <div class="vendor-name">{{ inv.vendor_name }}</div>
+    <div>{{ inv.vendor_address }}</div>
+    <div>GSTIN: {{ inv.vendor_gstin }}{% if inv.vendor_phone %} | Ph: {{ inv.vendor_phone }}{% endif %}</div>
+  </div>
+  <div class="doc-title">{{ inv.doc_title }}</div>
+  <div>Bill No: {{ inv.invoice_number }} &nbsp;&nbsp; Dated: {{ inv.invoice_date_display }}</div>
+  <div>Party: {{ inv.buyer_name }}</div>
+  <div>Party GSTIN: {{ inv.buyer_gstin }}</div>
+  <div>Place of Supply: {{ inv.place_of_supply }}</div>
+
+  <table class="items">
+    <thead><tr>
+      <th>Particulars</th><th>HSN</th><th class="num">Qty</th>
+      <th class="num">Rate</th><th class="num">Value</th>
+    </tr></thead>
+    <tbody>
+      {% for item in inv.line_items %}
+      <tr>
+        <td>{{ item.description }}</td>
+        <td>{{ item.hsn_sac }}</td>
+        <td class="num">{{ item.quantity }}</td>
+        <td class="num">{{ item.unit_price }}</td>
+        <td class="num">{{ item.amount }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="totals">
+    <table>
+      <tr><td>Sub Total</td><td class="num">{{ inv.subtotal }}</td></tr>
+      {% if inv.igst %}<tr><td>IGST @ {{ inv.headline_rate }}%</td><td class="num">{{ inv.igst }}</td></tr>
+      {% else %}
+      <tr><td>CGST @ {{ inv.half_rate }}%</td><td class="num">{{ inv.cgst }}</td></tr>
+      <tr><td>SGST @ {{ inv.half_rate }}%</td><td class="num">{{ inv.sgst }}</td></tr>
+      {% endif %}
+      {% if inv.round_off %}<tr><td>Round Off</td><td class="num">{{ inv.round_off }}</td></tr>{% endif %}
+      <tr class="grand"><td>TOTAL</td><td class="num">{{ inv.total }}</td></tr>
+    </table>
+  </div>
+  <div class="words">Rupees in words: {{ inv.amount_in_words }}</div>
+  <div class="terms">{{ inv.terms }}</div>
+</body></html>

@@ -1,0 +1,76 @@
+{# Classic bordered layout: the most common small-business format. #}
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>{{ css }}</style></head>
+<body>
+  <div class="header">
+    <div class="vendor-block">
+      <div class="vendor-name">{{ inv.vendor_name }}</div>
+      <div>{{ inv.vendor_address }}</div>
+      <div><span class="label">GSTIN:</span> {{ inv.vendor_gstin }}</div>
+      {% if inv.vendor_phone %}<div><span class="label">Ph:</span> {{ inv.vendor_phone }}</div>{% endif %}
+    </div>
+    <div class="num">
+      <div><span class="label">Invoice No:</span> <b>{{ inv.invoice_number }}</b></div>
+      <div><span class="label">Date:</span> {{ inv.invoice_date_display }}</div>
+      {% if inv.due_date_display %}<div><span class="label">Due Date:</span> {{ inv.due_date_display }}</div>{% endif %}
+    </div>
+  </div>
+
+  <div class="doc-title">{{ inv.doc_title }}</div>
+
+  <div class="meta">
+    <div class="box">
+      <div class="label">Bill To</div>
+      <div class="party-name">{{ inv.buyer_name }}</div>
+      <div>{{ inv.buyer_address }}</div>
+      <div><span class="label">GSTIN:</span> {{ inv.buyer_gstin }}</div>
+    </div>
+    <div class="box">
+      <div><span class="label">Place of Supply:</span> {{ inv.place_of_supply }}</div>
+      <div><span class="label">Reverse Charge:</span> No</div>
+      {% if inv.po_number %}<div><span class="label">PO No:</span> {{ inv.po_number }}</div>{% endif %}
+    </div>
+  </div>
+
+  <table class="items">
+    <thead><tr>
+      <th>#</th><th>Description</th><th>HSN/SAC</th>
+      <th class="num">Qty</th><th class="num">Rate</th><th class="num">GST %</th><th class="num">Amount</th>
+    </tr></thead>
+    <tbody>
+      {% for item in inv.line_items %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td>{{ item.description }}</td>
+        <td>{{ item.hsn_sac }}</td>
+        <td class="num">{{ item.quantity }}</td>
+        <td class="num">{{ item.unit_price }}</td>
+        <td class="num">{{ item.tax_rate }}%</td>
+        <td class="num">{{ item.amount }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="totals">
+    <table>
+      <tr><td>Sub Total</td><td class="num">{{ inv.subtotal }}</td></tr>
+      {% if inv.discount %}<tr><td>Less: Discount</td><td class="num">{{ inv.discount }}</td></tr>{% endif %}
+      {% if inv.igst %}<tr><td>IGST</td><td class="num">{{ inv.igst }}</td></tr>
+      {% else %}
+      <tr><td>CGST</td><td class="num">{{ inv.cgst }}</td></tr>
+      <tr><td>SGST</td><td class="num">{{ inv.sgst }}</td></tr>
+      {% endif %}
+      {% if inv.cess %}<tr><td>Cess</td><td class="num">{{ inv.cess }}</td></tr>{% endif %}
+      {% if inv.round_off %}<tr><td>Round Off</td><td class="num">{{ inv.round_off }}</td></tr>{% endif %}
+      <tr class="grand"><td>Grand Total</td><td class="num">{{ inv.total }}</td></tr>
+    </table>
+  </div>
+
+  <div class="words"><span class="label">Amount in words:</span> {{ inv.amount_in_words }}</div>
+  <div class="terms">{{ inv.terms }}</div>
+  <div class="footer">
+    <div>{{ inv.bank_line }}</div>
+    <div class="sign">For {{ inv.vendor_name }}<br><br>Authorised Signatory</div>
+  </div>
+</body></html>
