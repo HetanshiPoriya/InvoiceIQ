@@ -68,13 +68,26 @@ def download(name: str, out_dir: Path) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("datasets", nargs="*", default=["cord", "sroie"], choices=[*DATASETS, []])
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog=f"datasets: {', '.join(DATASETS)} (default: cord sroie)",
+    )
+    # No `choices` here: argparse validates the *default* against choices too, so
+    # a list default plus choices makes the no-argument form impossible. The
+    # names are checked below instead.
+    parser.add_argument("datasets", nargs="*", default=["cord", "sroie"])
     parser.add_argument("--out", type=Path, default=Path("data/public"))
     args = parser.parse_args()
 
+    names = args.datasets or ["cord", "sroie"]
+    unknown = [name for name in names if name not in DATASETS]
+    if unknown:
+        parser.error(
+            f"unknown dataset(s): {', '.join(unknown)}. Choose from {', '.join(DATASETS)}."
+        )
+
     total = 0
-    for name in args.datasets or ["cord", "sroie"]:
+    for name in names:
         total += download(name, args.out)
     print(f"\nWrote {total} records to {args.out}")
     return 0

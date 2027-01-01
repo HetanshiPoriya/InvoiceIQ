@@ -54,9 +54,23 @@ human has looked at it.
   matches the words.
 - **Score** each document and either auto-approve it or send it to review, with
   every field boxed on the page image.
-- **Learn**: every human correction is stored as training data.
+- **Categorise** the spend — Office Supplies, Travel, Freight, Professional
+  Services and a dozen more — from the HSN/SAC code first, the description
+  second, because the code is assigned by the GST Council and means the same
+  thing across every vendor.
+- **Remember vendors**: the second invoice from a supplier is easier than the
+  first. Accepted invoices teach a per-vendor profile (canonical name, address,
+  place of supply, invoice-number series, usual category) which fills fields the
+  extractor missed — most valuably a vendor GSTIN that OCR lost, without which
+  the input tax credit cannot be claimed.
+- **Learn**: every human correction is stored as training data, ranked by which
+  fields reviewers fix most often, and downloadable as JSONL for the next
+  fine-tune.
+- **Answer questions** in plain English — "how much did we spend on travel last
+  month?" — with a parser, not a language model: the figures come from the
+  database, so they cannot be invented, and nothing leaves the machine.
 - **Export** to formatted Excel, CSV, a Tally-compatible purchase register, or
-  JSON — with a spend and GST/ITC dashboard.
+  JSON — with a spend, category and GST/ITC dashboard.
 
 ## Quick start
 
@@ -83,6 +97,8 @@ Straight from the command line:
 invoiceiq process invoice.pdf              # extract, validate, print
 invoiceiq compare invoice.pdf              # every engine, side by side
 invoiceiq validate-gstin 27AAPFUO939F1ZV   # checksum + repair
+invoiceiq vendors                          # what vendor memory has learned
+invoiceiq ask "GST paid on travel last month"
 ```
 
 The default install deliberately pulls **no PyTorch**. The rules engine, the
@@ -238,14 +254,15 @@ score after each stage; the ablation is more interesting than the final number.
 make test
 ```
 
-224 tests, no network, no GPU, no model weights required. They cover GSTIN
+314 tests, no network, no GPU, no model weights required. They cover GSTIN
 checksums and repair, amount and date parsing (Indian grouping, currency noise,
 O/0 confusion, day-first dates), lakh/crore amount-in-words in both directions,
 every GST rule, the correction solver, BIO decoding including the malformed
 sequences real models emit, line-item row clustering, ingestion and the
 text-layer shortcut, the full API lifecycle, Excel export correctness (numbers
-must be numbers), storage path safety, and the synthetic generator's own
-consistency.
+must be numbers), storage path safety, HSN-based categorisation, vendor memory
+(including that it never overwrites a confident read), question parsing, and
+the synthetic generator's own consistency.
 
 Fixture PDFs are built by a ~60-line standard-library PDF writer, so the suite
 needs no WeasyPrint, no GTK and no sample files.
@@ -278,6 +295,13 @@ Worth stating plainly, because they are what a reviewer will ask about:
 - item tables spanning several pages are concatenated, not truly merged;
 - "largest amount near the word total" fails on invoices carrying an advance
   adjustment or a previous balance;
+- question answering is a **parser, not a language model**: it handles spend,
+  GST, ITC, counts and top-N over a date/vendor/category slice, and says so
+  plainly when a question falls outside that rather than guessing;
+- expense categories are heuristic — an HSN prefix table plus keywords — and a
+  vendor billing everything under one generic SAC code will land in one bucket;
+- there is **no email ingestion**: invoices are uploaded through the UI, the API
+  or the CLI.
 - GSTINs are validated **offline only** — the format and checksum are checked,
   not whether the registration actually exists.
 

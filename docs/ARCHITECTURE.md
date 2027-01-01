@@ -103,6 +103,9 @@ mistakes.
 | `invoiceiq/engines/` | rules, LayoutLMv3, Donut, VLM behind one interface |
 | `invoiceiq/postprocess/` | BIO grouping, line-item rows, bbox recovery, normalisation |
 | `invoiceiq/validation/` | GSTIN checksum, GST rules, arithmetic, correction solver |
+| `invoiceiq/categorize.py` | Expense category from the HSN/SAC code, then the description |
+| `invoiceiq/vendors.py` | Vendor memory: profiles learned from accepted invoices |
+| `invoiceiq/ask.py` | Plain-English questions parsed into database queries |
 | `invoiceiq/scoring.py` | confidence, status, precision/coverage curve |
 | `invoiceiq/export/` | Excel, CSV, Tally, JSON |
 | `invoiceiq/api/` | FastAPI routes and schemas |
@@ -113,17 +116,60 @@ mistakes.
 | `evaluation/` | metrics and the experiment runner |
 | `app/` | Streamlit pages |
 
+## API surface
+
+Generated reference at `http://localhost:8000/docs`; this is the shape of it.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/health` | What is loaded, which engines can run, the active thresholds |
+| POST | `/documents` | Upload one or more files, returns 202 |
+| GET | `/documents` | List with status filter and paging |
+| GET | `/documents/{id}` | Full result: fields, confidences, issues, corrections |
+| GET | `/documents/{id}/pages/{n}/image` | Rendered page, for field highlighting |
+| PUT | `/documents/{id}/review` | Apply corrections, approve or reject |
+| POST | `/documents/{id}/reprocess` | Re-run, optionally with a different engine |
+| DELETE | `/documents/{id}` | Delete rows, source file and page images |
+| GET | `/export` | Excel, CSV, line-item CSV, Tally purchase register, JSON |
+| GET | `/stats/spend` | Grouped by vendor, month or category |
+| GET | `/stats/gst` | Per-month GST and input tax credit |
+| GET | `/stats/issues` | Which validation rules fire most |
+| GET | `/stats/statuses` | Counts per status, and the auto-approve rate |
+| GET | `/stats/corrections` | Which fields reviewers fix most - labelling priority |
+| GET | `/vendors` | What vendor memory has learned |
+| GET | `/training-data` | Human corrections as JSONL for the next fine-tune |
+| GET | `/ask` | A plain-English question, answered from the database |
+
 ## Request lifecycle
 
 1. `POST /documents` - magic bytes checked, SHA-256 computed, duplicate
    returned if the file is already on file, otherwise stored under a random id
    and queued. Responds 202.
 2. Worker: ingest → preprocess → OCR (skipped for digital PDFs) → extract →
-   post-process → normalise → correct → validate → score.
-3. A vendor GSTIN + invoice number already in the database adds a
-   `DUPLICATE_INVOICE` error and forces review.
-4. Result and page images are saved; status becomes `AUTO_APPROVED` or
+   post-process → normalise → correct → categorise → validate → score.
+3. Vendor memory fills gaps from accepted history, then validation and scoring
+   are **re-run** - if memory supplied a vendor GSTIN the extractor missed, the
+   `MISSING_VENDOR_GSTIN` issue is no longer true and the document should not
+   keep being held for a problem that has been solved.
+4. A vendor GSTIN + invoice number already in the database adds a
+   `DUPLICATE_INVOICE` error and forces review. This runs *after* memory, on
+   purpose: duplicate detection keys on exactly the field memory can recover.
+5. Result and page images are saved; status becomes `AUTO_APPROVED` or
    `NEEDS_REVIEW`.
-5. `PUT /documents/{id}/review` applies corrections, records each one, and sets
-   `APPROVED` or `REJECTED`.
-6. `GET /export` and `GET /stats/*` read only approved documents.
+6. `PUT /documents/{id}/review` applies corrections, records each one, and sets
+   `APPROVED` or `REJECTED`. That approval is also what lets the document teach
+   vendor memory and appear in reports.
+7. `GET /export`, `GET /stats/*` and `GET /ask` read only approved documents.
+
+### Why vendor memory lives in the worker, not the pipeline
+
+`pipeline.process_document` has no database access, and keeping it that way is
+what makes the CLI, the Model Lab comparison and every engine benchmark
+reproducible: the same file and the same engine always give the same result,
+regardless of what else happens to be in the database. Vendor memory is
+necessarily stateful, so it is applied in `worker/runner.py`, between
+extraction and persistence, where a session already exists.
+
+The practical consequence is worth knowing: `invoiceiq process <file>` shows
+what the model read, while uploading the same file shows what the *system*
+knows. The difference is the value memory added.

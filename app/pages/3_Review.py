@@ -42,6 +42,10 @@ health = check_api()
 if not health:
     st.stop()
 
+# Highlight against the server's configured cut-off, not a copy of the default,
+# so setting INVOICEIQ_FIELD_REVIEW actually changes what the reviewer sees.
+field_review_threshold = float(health.get("thresholds", {}).get("field_review", 0.70))
+
 documents = api_get("/documents", limit=200)["documents"]
 if not documents:
     st.info("Nothing to review yet.")
@@ -108,7 +112,7 @@ with image_column:
         image = Image.open(io.BytesIO(raw))
         if show_boxes:
             image = draw_fields(
-                image, extraction, flagged, health.get("field_review_threshold", 0.70)
+                image, extraction, flagged, field_review_threshold
             )
         st.image(image, width="stretch")
     except Exception as exc:

@@ -98,6 +98,9 @@ class Settings:
     donut_path: str = "models/donut-invoice"
     vlm_model: str = "claude-sonnet-5-6"
     vlm_max_retries: int = 1
+    # Off by default: the fallback sends the page to a hosted model, which is a
+    # decision about data leaving the machine, not a tuning knob.
+    vlm_fallback_enabled: bool = False
 
     @property
     def max_file_bytes(self) -> int:
@@ -146,6 +149,7 @@ def get_settings() -> Settings:
         donut_path=str(_env("donut_path", "models/donut-invoice")),
         vlm_model=str(_env("vlm_model", vlm.get("model", "claude-sonnet-5-6"))),
         vlm_max_retries=int(vlm.get("max_retries", 1)),
+        vlm_fallback_enabled=_env_bool("vlm_fallback_enabled", bool(vlm.get("fallback", False))),
     )
 
 
@@ -240,4 +244,42 @@ def get_labels() -> LabelConfig:
         key_fields=tuple(raw.get("key_fields", [])),
         money_fields=tuple(raw.get("money_fields", [])),
         date_fields=tuple(raw.get("date_fields", [])),
+    )
+
+
+@dataclass(frozen=True)
+class CategoryConfig:
+    """Expense taxonomy from ``categories.yaml``.
+
+    ``hsn_prefixes`` maps a code prefix to every category claiming it. A
+    prefix with two owners is ambiguous on purpose - 9971 really is both bank
+    charges and insurance - and the categoriser falls back to the description
+    for those.
+    """
+
+    default: str
+    keywords: dict[str, tuple[str, ...]]
+    hsn_prefixes: dict[str, tuple[str, ...]]
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Every category name, plus the default, in configuration order."""
+        return (*self.keywords.keys(), self.default)
+
+
+@lru_cache(maxsize=1)
+def get_categories() -> CategoryConfig:
+    raw = _read_yaml("categories.yaml")
+    categories = raw.get("categories", {}) or {}
+    keywords: dict[str, tuple[str, ...]] = {}
+    prefixes: dict[str, list[str]] = {}
+    for name, spec in categories.items():
+        spec = spec or {}
+        keywords[name] = tuple(str(k).lower() for k in spec.get("keywords", []) or [])
+        for code in spec.get("hsn", []) or []:
+            prefixes.setdefault(str(code), []).append(name)
+    return CategoryConfig(
+        default=raw.get("default", "Uncategorised"),
+        keywords=keywords,
+        hsn_prefixes={code: tuple(owners) for code, owners in prefixes.items()},
     )

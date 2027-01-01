@@ -140,3 +140,20 @@ if __name__ == "__main__":
 
     target = Path(sys.argv[1] if len(sys.argv) > 1 else "sample_invoice.pdf")
     print(write_sample_invoice(target))
+
+
+def write_invoice_without_vendor_gstin(path: Path | str) -> Path:
+    """The same vendor, a later invoice, with the GSTIN line unreadable.
+
+    This is the case vendor memory exists for: a smudged or cropped GSTIN
+    blocks the input tax credit, even though the system has seen that vendor's
+    registration on an invoice it already accepted.
+    """
+    lines = []
+    for x, y, text, size in SAMPLE_INVOICE_LINES:
+        if text.startswith("GSTIN: 27AAPFU"):
+            continue  # the vendor's own GSTIN line did not survive the scan
+        if text == "Invoice No: SGT/2026/0142":
+            text = "Invoice No: SGT/2026/0143"  # a later invoice, not a duplicate
+        lines.append((x, y, text, size))
+    return build_pdf(lines, path)

@@ -126,10 +126,11 @@ def save_result(session: Session, result: InvoiceResult) -> models.Document:
         "vendor_name", "vendor_gstin", "vendor_address", "buyer_name", "buyer_gstin",
         "invoice_number", "invoice_date", "due_date", "place_of_supply", "subtotal",
         "discount", "cgst", "sgst", "igst", "cess", "round_off", "total",
-        "amount_in_words", "currency",
+        "amount_in_words", "currency", "category",
     ):
         setattr(invoice, attr, getattr(normalized, attr))
     invoice.raw_extraction = result.extraction.model_dump(mode="json")
+    invoice.auto_corrections = [c.model_dump(mode="json") for c in result.corrections]
 
     for item in normalized.line_items:
         session.add(
@@ -306,6 +307,7 @@ def to_result(document: models.Document) -> InvoiceResult:
     confidences and boxes, while the typed values come from the columns - which
     is what makes human corrections visible here.
     """
+    from invoiceiq.schema import Correction
     from invoiceiq.schema import ValidationIssue as SchemaIssue
 
     invoice = document.invoice
@@ -322,7 +324,7 @@ def to_result(document: models.Document) -> InvoiceResult:
                 "vendor_name", "vendor_gstin", "vendor_address", "buyer_name", "buyer_gstin",
                 "invoice_number", "invoice_date", "due_date", "place_of_supply", "subtotal",
                 "discount", "cgst", "sgst", "igst", "cess", "round_off", "total",
-                "amount_in_words",
+                "amount_in_words", "category",
             )
         }
         if invoice is not None
@@ -354,6 +356,10 @@ def to_result(document: models.Document) -> InvoiceResult:
                 fields=list(i.fields or []),
             )
             for i in document.issues
+        ],
+        corrections=[
+            Correction.model_validate(c)
+            for c in ((invoice.auto_corrections if invoice is not None else None) or [])
         ],
         overall_confidence=document.confidence or 0.0,
         status=Status(document.status),
@@ -506,3 +512,132 @@ def review_corrections(session: Session, limit: int = 1000) -> Sequence[models.R
     return session.scalars(
         select(models.Review).order_by(models.Review.reviewed_at.desc()).limit(limit)
     ).all()
+
+
+def vendor_records(session: Session, limit: int = 500) -> list[dict[str, Any]]:
+    """What is known about each vendor from documents a human has accepted.
+
+    Only ``APPROVED`` and ``AUTO_APPROVED`` documents are included: vendor
+    memory is used to fill gaps in new extractions, so seeding it from
+    unreviewed guesses would let one bad read poison every later invoice from
+    that vendor. Newest first, so a vendor who has moved address is
+    represented by the current one.
+    """
+    statuses = [str(Status.AUTO_APPROVED), str(Status.APPROVED)]
+    rows = session.execute(
+        select(
+            models.Invoice.vendor_gstin,
+            models.Invoice.vendor_name,
+            models.Invoice.vendor_address,
+            models.Invoice.place_of_supply,
+            models.Invoice.invoice_number,
+            models.Invoice.category,
+            models.Document.uploaded_at,
+        )
+        .join(models.Document, models.Document.id == models.Invoice.document_id)
+        .where(models.Document.status.in_(statuses))
+        .order_by(models.Document.uploaded_at.desc())
+        .limit(limit)
+    ).all()
+    return [
+        {
+            "vendor_gstin": row.vendor_gstin,
+            "vendor_name": row.vendor_name,
+            "vendor_address": row.vendor_address,
+            "place_of_supply": row.place_of_supply,
+            "invoice_number": row.invoice_number,
+            "category": row.category,
+        }
+        for row in rows
+    ]
+
+
+def totals(
+    session: Session,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    vendor: str | None = None,
+    category: str | None = None,
+) -> dict[str, Any]:
+    """Aggregate figures for an arbitrary slice, for the question answerer.
+
+    Only accepted documents are counted: these are the numbers someone would
+    put in a report, and an unreviewed guess has no business in one. Input tax
+    credit equals the GST charged, which is only claimable when the vendor
+    GSTIN is present - so that is counted separately rather than assumed.
+    """
+    statuses = [str(Status.AUTO_APPROVED), str(Status.APPROVED)]
+    tax_sum = (
+        func.coalesce(func.sum(models.Invoice.cgst), 0)
+        + func.coalesce(func.sum(models.Invoice.sgst), 0)
+        + func.coalesce(func.sum(models.Invoice.igst), 0)
+        + func.coalesce(func.sum(models.Invoice.cess), 0)
+    )
+    query = (
+        select(
+            func.coalesce(func.sum(models.Invoice.total), 0).label("total"),
+            func.coalesce(func.sum(models.Invoice.subtotal), 0).label("taxable"),
+            tax_sum.label("tax"),
+            func.count(models.Invoice.document_id).label("invoices"),
+        )
+        .join(models.Document, models.Document.id == models.Invoice.document_id)
+        .where(models.Document.status.in_(statuses))
+    )
+    if date_from:
+        query = query.where(models.Invoice.invoice_date >= date_from)
+    if date_to:
+        query = query.where(models.Invoice.invoice_date <= date_to)
+    if vendor:
+        query = query.where(models.Invoice.vendor_name == vendor)
+    if category:
+        query = query.where(models.Invoice.category == category)
+
+    row = session.execute(query).one()
+
+    # ITC needs a vendor GSTIN on the invoice; without it the credit cannot be
+    # claimed however much tax was charged.
+    itc_query = query.where(models.Invoice.vendor_gstin.is_not(None))
+    itc = session.execute(itc_query).one()
+
+    return {
+        "total": Decimal(str(row.total or 0)),
+        "taxable": Decimal(str(row.taxable or 0)),
+        "tax": Decimal(str(row.tax or 0)),
+        "itc": Decimal(str(itc.tax or 0)),
+        "invoices": int(row.invoices or 0),
+    }
+
+
+def vendor_names(session: Session) -> list[str]:
+    """Distinct vendor names on accepted documents, for matching questions."""
+    statuses = [str(Status.AUTO_APPROVED), str(Status.APPROVED)]
+    rows = session.execute(
+        select(models.Invoice.vendor_name)
+        .join(models.Document, models.Document.id == models.Invoice.document_id)
+        .where(models.Document.status.in_(statuses))
+        .where(models.Invoice.vendor_name.is_not(None))
+        .distinct()
+    ).all()
+    return [row.vendor_name for row in rows if row.vendor_name]
+
+
+def correction_stats(session: Session) -> list[dict[str, Any]]:
+    """Which fields humans correct most often - where to spend labelling effort.
+
+    Only ``was_wrong`` rows count: a reviewer confirming a correct value is a
+    useful signal that the model is fine, not evidence that the field is hard.
+    """
+    rows = session.execute(
+        select(
+            models.Review.field,
+            func.count(models.Review.id).label("corrections"),
+            func.count(func.distinct(models.Review.document_id)).label("documents"),
+        )
+        .where(models.Review.was_wrong.is_(True))
+        .group_by(models.Review.field)
+        .order_by(func.count(models.Review.id).desc())
+    ).all()
+    return [
+        {"field": row.field, "corrections": row.corrections, "documents": row.documents}
+        for row in rows
+    ]

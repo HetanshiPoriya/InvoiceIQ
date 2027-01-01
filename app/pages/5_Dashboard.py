@@ -66,6 +66,29 @@ metrics[3].metric(
     help="Share of documents needing no human at all - the number that matters.",
 )
 
+st.subheader("Ask a question")
+st.caption(
+    "Answered from the database by a parser, not a language model - no API key, "
+    "nothing leaves this machine, and the figures cannot be invented."
+)
+question = st.text_input(
+    "Question",
+    placeholder="How much did we spend on office supplies last month?",
+    label_visibility="collapsed",
+)
+if question:
+    reply = api_get("/ask", q=question)
+    if reply["understood"]:
+        st.success(reply["answer"])
+        if reply["rows"]:
+            st.dataframe(reply["rows"], width="stretch", hide_index=True)
+        with st.expander("How this was read"):
+            st.json(reply["filters"] | {"metric": reply["metric"]})
+    else:
+        st.warning(reply["answer"])
+        for example in reply["suggestions"]:
+            st.caption(f"- {example}")
+
 st.subheader("Spend")
 spend_left, spend_right = st.columns(2)
 with spend_left:
@@ -79,6 +102,16 @@ with spend_right:
     chart(
         [{"Vendor": r["key"], "Total": float(r["total"])} for r in vendors],
         "Vendor", "Total", "bar", "Top vendors",
+    )
+
+# What was bought, not just who sold it - categories come from the HSN/SAC code
+# on each line, falling back to the description. See invoiceiq/categorize.py.
+categories = api_get("/stats/spend", group_by="category")
+if categories:
+    chart(
+        [{"Category": r["key"] or "Uncategorised", "Total": float(r["total"])}
+         for r in categories],
+        "Category", "Total", "bar", "Spend by category",
     )
 
 st.subheader("GST / input tax credit")
@@ -125,3 +158,29 @@ if issues:
     st.dataframe(issues, width="stretch", hide_index=True)
 else:
     st.caption("No validation issues recorded - either very good, or very few documents.")
+
+
+st.subheader("Vendor memory")
+st.caption(
+    "Learned from accepted invoices only, and used to fill fields the extractor "
+    "missed on the next invoice from the same vendor."
+)
+vendors_known = api_get("/vendors")
+if vendors_known:
+    st.dataframe(
+        [
+            {
+                "Vendor": v["name"],
+                "GSTIN": v["gstin"],
+                "Place of supply": v["place_of_supply"],
+                "Number series": v["number_prefix"] or "-",
+                "Usual category": v["category"] or "-",
+                "Invoices": v["documents"],
+            }
+            for v in vendors_known
+        ],
+        width="stretch",
+        hide_index=True,
+    )
+else:
+    st.caption("Nothing learned yet - approve a few invoices first.")

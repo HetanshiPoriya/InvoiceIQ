@@ -15,7 +15,14 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from common import HEADER_FIELDS, api_get, check_api, money, page_header  # noqa: E402
+from common import (  # noqa: E402
+    HEADER_FIELDS,
+    api_get,
+    api_get_bytes,
+    check_api,
+    money,
+    page_header,
+)
 
 st.set_page_config(page_title="Model Lab - InvoiceIQ", page_icon="🧪", layout="wide")
 page_header("Model Lab", "One invoice, every engine, side by side.")
@@ -103,3 +110,34 @@ if chosen and st.button("Run comparison", type="primary"):
                             f"- `{correction['field']}`: {correction['old_value']!r} -> "
                             f"{correction['new_value']!r}"
                         )
+
+st.divider()
+st.subheader("Active learning")
+st.caption(
+    "Every value a reviewer fixed is an example the model got wrong, with the "
+    "right answer attached. Fields near the top are where labelling effort pays "
+    "off most."
+)
+correction_rows = api_get("/stats/corrections")
+if correction_rows:
+    st.dataframe(
+        [
+            {
+                "Field": row["field"],
+                "Corrections": row["corrections"],
+                "Documents": row["documents"],
+            }
+            for row in correction_rows
+        ],
+        width="stretch",
+        hide_index=True,
+    )
+    st.download_button(
+        "Download training data (JSONL)",
+        data=api_get_bytes("/training-data"),
+        file_name="review_corrections.jsonl",
+        mime="application/x-ndjson",
+        help="Feed this to training/prepare_layoutlm.py for the next fine-tune.",
+    )
+else:
+    st.caption("No corrections recorded yet - review and approve a few documents first.")

@@ -30,3 +30,6 @@ extraction:
 vlm:
   model: claude-sonnet-5-6
   max_retries: 1
+  # Re-run documents below thresholds.vlm_fallback through the VLM. Off by
+  # default: this sends the page to a hosted model. See docs/PRIVACY.md.
+  fallback: false

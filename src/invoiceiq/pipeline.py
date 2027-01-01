@@ -14,6 +14,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+from invoiceiq.categorize import categorize_invoice
 from invoiceiq.config import get_settings
 from invoiceiq.document import Document, UnreadableDocument
 from invoiceiq.engines import EngineUnavailable, get_engine
@@ -48,9 +49,9 @@ def process_document(
 
     ``correct`` enables constraint-based correction (experiment E4 toggles it
     to measure what the rules recover). ``fallback`` re-runs a very
-    low-confidence document through the VLM engine; it defaults to off unless
-    the engine is explicitly configured, because it sends the document off the
-    machine.
+    low-confidence document through the VLM engine; left as ``None`` it follows
+    ``vlm.fallback`` in settings, which is off by default because the fallback
+    sends the document off the machine.
     """
     settings = get_settings()
     engine_name = engine_name or settings.engine
@@ -79,10 +80,13 @@ def process_document(
     if correct:
         invoice, corrections = apply_corrections(extraction, invoice)
 
+    # After correction, so the spend category follows the corrected amounts.
+    categorize_invoice(invoice)
+
     issues = validate(invoice)
     confidence, status = decide_status(extraction, issues)
 
-    use_fallback = fallback if fallback is not None else False
+    use_fallback = fallback if fallback is not None else settings.vlm_fallback_enabled
     if use_fallback and engine_name != "vlm" and needs_vlm_fallback(confidence):
         try:
             fallback_result = process_document(

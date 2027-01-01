@@ -1,0 +1,93 @@
+# Expense categories for Indian business purchases.
+#
+# Two signals, checked in this order for each line item:
+#   1. hsn  - prefixes of the HSN (goods) or SAC (services) code. These are
+#             assigned by the GST Council and are far more reliable than text,
+#             so a prefix match wins outright. Longer prefixes win over shorter
+#             ones, so "9983" can override the whole of chapter 99.
+#   2. keywords - substrings of the line description, used when there is no
+#             code or the code is unknown. Matched on word boundaries so "pen"
+#             does not fire on "expenditure".
+#
+# A document's category is the category holding the largest share of its line
+# value - one invoice is usually one kind of purchase, and the biggest line is
+# what the spend report should attribute it to.
+
+default: Uncategorised
+
+categories:
+  Office Supplies:
+    hsn: ["4802", "4817", "4820", "4821", "4909", "4910", "9608", "9609", "9610", "9611", "9612", "8305", "3926"]
+    keywords: ["stationery", "paper ream", "a4 paper", "notebook", "register", "envelope",
+               "pen", "pencil", "marker", "stapler", "punch", "file", "folder", "clip",
+               "sticky note", "whiteboard", "printer paper", "toner", "cartridge", "ink"]
+  IT Equipment:
+    hsn: ["8471", "8473", "8443", "8523", "8528", "8517", "8544", "8504", "8507"]
+    keywords: ["laptop", "desktop", "computer", "monitor", "keyboard", "mouse", "printer",
+               "scanner", "router", "switch", "server", "hard disk", "ssd", "pen drive",
+               "ram", "ups", "cable", "adapter", "docking", "webcam", "headset", "projector"]
+  Software & Subscriptions:
+    hsn: ["998313", "998314", "998315", "998316", "9983", "997331", "8523"]
+    keywords: ["software", "licence", "license", "subscription", "saas", "cloud", "hosting",
+               "domain", "annual plan", "user/month", "seat", "api credits", "support plan"]
+  Telecom & Internet:
+    hsn: ["9984"]
+    keywords: ["broadband", "internet", "leased line", "telephone", "mobile bill", "postpaid",
+               "prepaid", "data plan", "sim", "bandwidth", "fibre", "fiber"]
+  Utilities:
+    hsn: ["9969", "2716"]
+    keywords: ["electricity", "power bill", "water charges", "gas charges", "diesel generator",
+               "meter", "units consumed"]
+  Rent & Facilities:
+    hsn: ["9972", "997212", "997213"]
+    keywords: ["rent", "lease rental", "maintenance charges", "society charges", "cam charges",
+               "office space", "godown", "warehouse rent", "parking charges"]
+  Travel:
+    hsn: ["9964", "996411", "996425", "2710", "2711"]
+    keywords: ["flight", "airfare", "air ticket", "train ticket", "rail", "bus ticket",
+               "taxi", "cab", "auto fare", "toll", "petrol", "diesel", "fuel", "mileage",
+               "visa fee", "travel"]
+  Accommodation & Meals:
+    hsn: ["9963", "996311", "996331"]
+    keywords: ["hotel", "room rent", "lodging", "stay", "restaurant", "catering", "food",
+               "meal", "lunch", "dinner", "snacks", "tea", "coffee", "refreshment",
+               "pantry", "water can", "biscuit"]
+  Freight & Logistics:
+    hsn: ["9965", "9967", "996511", "996812"]
+    keywords: ["freight", "courier", "shipping", "transport", "delivery charges", "cartage",
+               "loading", "unloading", "packing charges", "logistics", "consignment", "lr charges"]
+  Professional Services:
+    hsn: ["9982", "998211", "998221", "998222", "9985", "998311"]
+    keywords: ["consultancy", "consulting", "professional fee", "audit fee", "legal",
+               "advocate", "chartered accountant", "retainer", "advisory", "valuation",
+               "filing fee", "registration charges", "manpower", "recruitment", "staffing"]
+  Marketing & Advertising:
+    hsn: ["9983", "998361", "998362", "998365", "4911"]
+    keywords: ["advertising", "advertisement", "marketing", "campaign", "branding", "printing",
+               "brochure", "flyer", "hoarding", "banner", "google ads", "meta ads",
+               "social media", "seo", "sponsorship", "exhibition", "stall"]
+  Repairs & Maintenance:
+    hsn: ["9987", "998711", "998712", "998717", "998719"]
+    keywords: ["repair", "servicing", "amc", "annual maintenance", "spare", "spares",
+               "replacement", "overhaul", "calibration", "installation charges", "labour charges"]
+  Housekeeping & Supplies:
+    hsn: ["3401", "3402", "3808", "6302", "6307", "7323", "9603", "4818"]
+    keywords: ["housekeeping", "cleaning", "detergent", "phenyl", "sanitizer", "disinfectant",
+               "tissue", "napkin", "broom", "mop", "dustbin", "garbage bag", "hand wash",
+               "floor cleaner", "toilet"]
+  Furniture & Fixtures:
+    hsn: ["9401", "9403", "9404", "9405", "7308", "4418"]
+    keywords: ["chair", "table", "desk", "workstation", "cabinet", "almirah", "rack",
+               "shelf", "sofa", "partition", "blinds", "curtain", "light fitting", "fixture"]
+  Raw Material:
+    hsn: ["72", "73", "39", "40", "48", "52", "54", "55", "76", "2523", "3917"]
+    keywords: ["raw material", "steel", "ms plate", "rod", "sheet", "coil", "granules",
+               "resin", "pipe", "cement", "sand", "aggregate", "fabric", "yarn", "component"]
+  Bank & Finance Charges:
+    hsn: ["9971", "997113", "997119"]
+    keywords: ["bank charges", "processing fee", "interest", "commission", "brokerage",
+               "demat", "transaction charges", "gateway fee", "emi"]
+  Insurance:
+    hsn: ["9971", "997134", "997135", "997136"]
+    keywords: ["insurance", "policy premium", "mediclaim", "group health", "fire policy",
+               "marine policy", "workmen compensation"]

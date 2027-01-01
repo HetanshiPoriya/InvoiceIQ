@@ -135,3 +135,28 @@ def test_an_unchanged_field_is_not_recorded_as_a_correction(isolated_env):
 
     with session_scope() as session:
         assert list(repo.review_corrections(session)) == []
+
+
+def test_automatic_corrections_survive_the_round_trip(isolated_env, broken_pdf):
+    """A reviewer opening a stored document must be able to see that the total
+    was recovered from the amount in words rather than read off the page."""
+    from invoiceiq.db import init_db, repo, session_scope
+    from invoiceiq.pipeline import process_document
+
+    init_db()
+    result = process_document(broken_pdf, document_id="doc-corrections")
+    assert result.corrections, "the broken fixture should trigger the solver"
+
+    with session_scope() as session:
+        repo.create_document(
+            session, document_id="doc-corrections", filename="broken.pdf",
+            sha256="f" * 64, mime_type="application/pdf", size_bytes=1,
+        )
+        repo.save_result(session, result)
+
+    with session_scope() as session:
+        reloaded = repo.to_result(repo.get_document(session, "doc-corrections"))
+
+    assert [c.field for c in reloaded.corrections] == [c.field for c in result.corrections]
+    assert [c.new_value for c in reloaded.corrections] == [c.new_value for c in result.corrections]
+    assert all(c.reason for c in reloaded.corrections)

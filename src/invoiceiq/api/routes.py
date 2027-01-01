@@ -40,6 +40,11 @@ def health(session: Session = Depends(db_session)) -> schemas.HealthResponse:
         database=database_ok,
         queue="eager" if settings.eager else "celery",
         documents=documents,
+        thresholds={
+            "auto_approve": settings.thresholds.auto_approve,
+            "field_review": settings.thresholds.field_review,
+            "vlm_fallback": settings.thresholds.vlm_fallback,
+        },
     )
 
 
@@ -338,4 +343,83 @@ def status_stats(session: Session = Depends(db_session)) -> JSONResponse:
             "total": total,
             "auto_approve_rate": round(auto / total, 4) if total else 0.0,
         }
+    )
+
+
+@router.get("/ask", response_model=schemas.AskResponse, tags=["stats"])
+def ask_question(
+    q: str = Query(..., min_length=1, max_length=300, description="a plain-English question"),
+    session: Session = Depends(db_session),
+) -> schemas.AskResponse:
+    """Answer a question about the invoices on file.
+
+    The question is parsed into a structured query and the figures come from
+    the database, so the answer cannot be wrong about a number the way a
+    generated one can. Questions it cannot parse come back with
+    ``understood: false`` and examples, rather than a confident guess.
+    """
+    from invoiceiq.ask import answer
+
+    return schemas.AskResponse(**answer(q, session).as_dict())
+
+
+@router.get("/vendors", response_model=list[schemas.VendorProfileRow], tags=["stats"])
+def vendor_profiles(session: Session = Depends(db_session)) -> list[schemas.VendorProfileRow]:
+    """What vendor memory has learned, most-seen vendor first.
+
+    Worth exposing on its own: it is the quickest way to see why a field was
+    filled in without the model reading it.
+    """
+    from invoiceiq.vendors import build_profiles
+
+    profiles = build_profiles(repo.vendor_records(session))
+    rows = [
+        schemas.VendorProfileRow(
+            gstin=p.gstin, name=p.name, address=p.address,
+            place_of_supply=p.place_of_supply, number_prefix=p.number_prefix,
+            category=p.category, documents=p.documents,
+        )
+        for p in profiles.values()
+    ]
+    return sorted(rows, key=lambda r: -r.documents)
+
+
+@router.get("/stats/corrections", response_model=list[schemas.CorrectionStat], tags=["stats"])
+def correction_stats(session: Session = Depends(db_session)) -> list[schemas.CorrectionStat]:
+    """Which fields reviewers fix most often - where labelling effort pays off."""
+    return [schemas.CorrectionStat(**row) for row in repo.correction_stats(session)]
+
+
+@router.get("/training-data", tags=["stats"])
+def training_data(
+    limit: int = Query(10000, ge=1, le=100_000),
+    session: Session = Depends(db_session),
+) -> Response:
+    """Download human corrections as JSONL - the next fine-tune's training set.
+
+    This is the active-learning loop made usable: every value a reviewer fixed
+    is an example the model got wrong, with the right answer attached. The
+    Celery task writes the same records to disk on a schedule; this endpoint
+    is for pulling them on demand.
+    """
+    import json
+
+    lines = [
+        json.dumps(
+            {
+                "document_id": review.document_id,
+                "field": review.field,
+                "old_value": review.old_value,
+                "new_value": review.new_value,
+                "was_wrong": bool(review.was_wrong),
+                "reviewed_at": review.reviewed_at.isoformat() if review.reviewed_at else None,
+            },
+            ensure_ascii=False,
+        )
+        for review in repo.review_corrections(session, limit=limit)
+    ]
+    return Response(
+        content="\n".join(lines) + ("\n" if lines else ""),
+        media_type="application/x-ndjson",
+        headers={"Content-Disposition": 'attachment; filename="review_corrections.jsonl"'},
     )

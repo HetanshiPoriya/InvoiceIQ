@@ -214,6 +214,7 @@ class NormalizedInvoice(BaseModel):
     total: Decimal | None = None
     amount_in_words: str | None = None
     currency: str = "INR"
+    category: str | None = None   # filled by invoiceiq.categorize
 
     @property
     def tax_total(self) -> Decimal:

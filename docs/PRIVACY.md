@@ -44,8 +44,17 @@ invoice leaves the machine**.
   without the owner's permission.
 - The engine is off by default and requires `ANTHROPIC_API_KEY` to be set
   deliberately.
+- The **low-confidence fallback** (`vlm.fallback` in `configs/settings.yaml`, or
+  `INVOICEIQ_VLM_FALLBACK_ENABLED`) is also off by default, and on purpose: it
+  would otherwise send documents off the machine as a side effect of a tuning
+  threshold, which is not a decision a confidence score should be making.
 - Report latency *and* cost *and* the privacy trade-off alongside its accuracy -
   a comparison that only reports accuracy is not an honest comparison.
+
+Everything else runs locally. In particular, **question answering does not use
+a language model**: `invoiceiq/ask.py` parses the question into a structured
+database query, so asking "how much did we spend with Shree Ganesh Traders?"
+sends no vendor name, and no invoice, anywhere.
 
 ## Model and dataset licences
 

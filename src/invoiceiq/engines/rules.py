@@ -59,6 +59,12 @@ BUYER_LINE_KEYWORDS = (
     "bill to", "billed to", "ship to", "buyer", "consignee", "recipient",
     "customer", "party", "place of supply", "sold to",
 )
+#: Labels that mark a return to the supplier's own details, ending a recipient
+#: address block.
+SELLER_LINE_KEYWORDS = (
+    "seller", "supplier", "vendor", "sold by", "from:", "our gstin",
+    "tax invoice", "bank details", "terms", "description", "hsn",
+)
 #: Tokens that begin invoice metadata. On many layouts the business name and
 #: "Invoice No: ..." sit on the same visual line, so the line is trimmed at the
 #: first of these rather than thrown away.
@@ -108,6 +114,10 @@ class RulesEngine(ExtractionEngine):
     ANCHOR_CONFIDENCE = 0.72
     PATTERN_CONFIDENCE = 0.80
     WEAK_CONFIDENCE = 0.50
+    #: How many lines after a "Bill To:" heading still count as the recipient's
+    #: block. Indian invoice addresses run to three or four lines, and the GSTIN
+    #: is normally the last of them.
+    BUYER_BLOCK_LINES = 4
 
     def extract(self, pages: list[Page]) -> InvoiceExtraction:
         extraction = InvoiceExtraction()
@@ -137,17 +147,26 @@ class RulesEngine(ExtractionEngine):
         invoice, the recipient's follow. An explicit label wins over position.
         """
         found: list[tuple[Word, bool]] = []  # (word, labelled_as_buyer)
+        # "Bill To:" heads an address block, and the GSTIN usually sits two or
+        # three lines below it on its own line. Treating only the heading line
+        # as the buyer's would attribute that GSTIN to the vendor - which is
+        # the worst possible error here, because the buyer's own GSTIN passes
+        # every checksum and would silently authorise a wrong ITC claim.
+        buyer_context = 0
         for line in lines:
             text = line_text(line)
             lowered = text.lower()
-            is_buyer_line = any(
-                kw in lowered
-                for kw in ("buyer", "bill to", "billed to", "ship to", "consignee", "recipient", "customer")
-            )
+            if any(kw in lowered for kw in BUYER_LINE_KEYWORDS):
+                buyer_context = self.BUYER_BLOCK_LINES
+            elif any(kw in lowered for kw in SELLER_LINE_KEYWORDS):
+                buyer_context = 0  # back to the supplier's details
+            elif buyer_context:
+                buyer_context -= 1
+
             for match in GSTIN_RE.finditer(text.upper()):
                 anchor = self._word_containing(line, match.group(0))
                 if anchor is not None:
-                    found.append((anchor, is_buyer_line))
+                    found.append((anchor, buyer_context > 0))
 
         if not found:  # retry with the OCR-tolerant pattern
             for word in words:
@@ -156,10 +175,9 @@ class RulesEngine(ExtractionEngine):
 
         buyer = next((w for w, is_buyer in found if is_buyer), None)
         vendor = next((w for w, is_buyer in found if not is_buyer), None)
-        if vendor is None and buyer is not None and len(found) == 1:
-            vendor, buyer = buyer, None  # a single labelled GSTIN is still the vendor's
-        if vendor is None and found:
-            vendor = found[0][0]
+        # Deliberately no fallback from buyer to vendor: if the only GSTIN on
+        # the page is the recipient's, the supplier's was lost, and inventing
+        # one from the buyer's is worse than leaving it blank for review.
         if buyer is None and len(found) > 1:
             buyer = next((w for w, _ in found if w is not vendor), None)
 

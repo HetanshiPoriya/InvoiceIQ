@@ -127,3 +127,91 @@ def test_compare_engines_returns_one_entry_per_engine(isolated_env, sample_pdf):
     assert set(outcomes) == {"rules", "layoutlmv3"}
     # No fine-tuned checkpoint in a test environment: an explanation, not a crash.
     assert isinstance(outcomes["layoutlmv3"], str)
+
+
+def test_vlm_fallback_is_off_unless_configured(monkeypatch, sample_pdf):
+    """Regression: the fallback was implemented and threshold-configured but
+    nothing ever enabled it, so the branch was unreachable."""
+    from invoiceiq import config, pipeline
+
+    config.get_settings.cache_clear()
+    assert config.get_settings().vlm_fallback_enabled is False
+
+    calls: list[str] = []
+    original = pipeline.get_engine
+
+    def spy(name):
+        calls.append(name)
+        return original(name)
+
+    monkeypatch.setattr(pipeline, "get_engine", spy)
+    pipeline.process_document(sample_pdf, engine_name="rules")
+    assert "vlm" not in calls
+
+
+def test_vlm_fallback_is_reachable_when_enabled(monkeypatch, sample_pdf):
+    """With vlm.fallback on, a low-confidence document does try the VLM.
+
+    The VLM engine is unavailable here (no API key, optional extra), so the
+    pipeline must fall back to the original result rather than fail - which is
+    the behaviour that matters in production too.
+    """
+    from invoiceiq import config, pipeline
+
+    monkeypatch.setenv("INVOICEIQ_VLM_FALLBACK_ENABLED", "true")
+    config.get_settings.cache_clear()
+    try:
+        assert config.get_settings().vlm_fallback_enabled is True
+
+        # Force the document below the fallback threshold.
+        monkeypatch.setattr(pipeline, "needs_vlm_fallback", lambda confidence: True)
+        attempted: list[str] = []
+        original = pipeline.get_engine
+
+        def spy(name):
+            attempted.append(name)
+            if name == "vlm":
+                from invoiceiq.engines import EngineUnavailable
+
+                raise EngineUnavailable("no API key in tests")
+            return original(name)
+
+        monkeypatch.setattr(pipeline, "get_engine", spy)
+        result = pipeline.process_document(sample_pdf, engine_name="rules")
+
+        assert "vlm" in attempted
+        assert result.engine == "rules"  # unavailable fallback must not lose the result
+        assert result.normalized.total is not None
+    finally:
+        config.get_settings.cache_clear()
+
+
+def test_buyer_gstin_is_never_attributed_to_the_vendor(tmp_path):
+    """Regression: with the vendor's GSTIN line missing, the rules engine read
+    the buyer's GSTIN - two lines below "Bill To:" - as the vendor's.
+
+    This is the worst error the engine can make here: the buyer's own GSTIN
+    passes every format and checksum check, so nothing downstream would catch
+    it, and it would silently authorise an input tax credit claim against the
+    wrong registration. A blank field sent to review is strictly better.
+    """
+    from pdf_builder import write_invoice_without_vendor_gstin
+
+    from invoiceiq.pipeline import process_document
+
+    result = process_document(write_invoice_without_vendor_gstin(tmp_path / "damaged.pdf"))
+
+    from invoiceiq.schema import Status
+
+    assert result.normalized.vendor_gstin is None
+    assert result.normalized.buyer_gstin == "27AACCA1234F1Z8"
+    assert result.status is not Status.AUTO_APPROVED
+
+
+def test_vendor_gstin_is_still_read_when_it_is_present(sample_pdf):
+    """The buyer-block fix must not cost us the ordinary case."""
+    from invoiceiq.pipeline import process_document
+
+    result = process_document(sample_pdf)
+    assert result.normalized.vendor_gstin == "27AAPFU0939F1ZV"
+    assert result.normalized.buyer_gstin == "27AACCA1234F1Z8"

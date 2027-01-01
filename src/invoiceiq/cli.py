@@ -195,5 +195,49 @@ def stats() -> None:
             typer.echo(f"  {issue['count']:5d}  [{issue['severity']}] {issue['rule']}")
 
 
+@app.command()
+def ask(question: str = typer.Argument(..., help="a plain-English question")) -> None:
+    """Answer a question about the invoices on file.
+
+    The question is parsed into a database query, so the figures come from the
+    data rather than from a model that could invent them.
+    """
+    from invoiceiq.ask import answer
+    from invoiceiq.db import session_scope
+
+    with session_scope() as session:
+        reply = answer(question, session)
+
+    typer.echo(reply.answer)
+    if not reply.understood:
+        typer.echo("\nQuestions this can answer:")
+        for example in reply.suggestions:
+            typer.echo(f"  - {example}")
+        raise typer.Exit(1)
+    if reply.rows and len(reply.rows) > 1:
+        for row in reply.rows:
+            typer.echo(f"  {row.get('key', '')}: {row.get('total', row.get('invoices', ''))}")
+
+
+@app.command()
+def vendors() -> None:
+    """Print what vendor memory has learned from accepted invoices."""
+    from invoiceiq.db import repo, session_scope
+    from invoiceiq.vendors import build_profiles
+
+    with session_scope() as session:
+        profiles = build_profiles(repo.vendor_records(session))
+
+    if not profiles:
+        typer.echo("Nothing learned yet - approve some invoices first.")
+        return
+    for profile in sorted(profiles.values(), key=lambda p: -p.documents):
+        typer.echo(f"{profile.name or '(unnamed)'}  [{profile.gstin}]")
+        typer.echo(f"  invoices seen   {profile.documents}")
+        typer.echo(f"  place of supply {profile.place_of_supply or '-'}")
+        typer.echo(f"  number series   {profile.number_prefix or '-'}")
+        typer.echo(f"  usual category  {profile.category or '-'}")
+
+
 if __name__ == "__main__":
     app()

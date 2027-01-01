@@ -50,6 +50,10 @@ def run_pipeline(document_id: str, engine: str | None = None) -> Status:
         return Status.FAILED
 
     with session_scope() as session:
+        # Vendor memory first: it can recover a vendor GSTIN that OCR lost, and
+        # duplicate detection below keys on exactly that field.
+        _apply_vendor_memory(session, result)
+
         # A re-scan of paper already in the system is a different file but the
         # same invoice: flag it rather than silently recording it twice.
         duplicate = repo.find_duplicate_invoice(
@@ -96,3 +100,32 @@ def _cache_page_images(document_id: str, path) -> None:
             storage.save_page_image(document_id, page.index, page.image)
     except Exception as exc:  # caching is best-effort
         logger.debug("Could not cache page images for %s: %s", document_id, exc)
+
+
+def _apply_vendor_memory(session, result) -> None:
+    """Fill vendor gaps from accepted history, then re-validate.
+
+    Re-validating matters: if memory supplies a vendor GSTIN the extractor
+    missed, the ``MISSING_VENDOR_GSTIN`` issue raised during the pipeline is
+    no longer true, and the document should not keep being held for a problem
+    that has been solved. Scoring is re-run for the same reason.
+
+    Best-effort: a failure here must not cost us the extraction itself.
+    """
+    try:
+        from invoiceiq.scoring import decide_status
+        from invoiceiq.validation import validate
+        from invoiceiq.vendors import apply_vendor_memory, build_profiles
+
+        profiles = build_profiles(repo.vendor_records(session))
+        if not profiles:
+            return
+        if not apply_vendor_memory(result, profiles):
+            return
+
+        result.issues = validate(result.normalized)
+        result.overall_confidence, result.status = decide_status(
+            result.extraction, result.issues
+        )
+    except Exception as exc:  # pragma: no cover - memory is an optimisation
+        logger.debug("Vendor memory skipped for %s: %s", result.document_id, exc)

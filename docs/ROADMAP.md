@@ -20,3 +20,26 @@
 5. Log every training run to MLflow; every number in the README must be
    reproducible from a script.
 6. Report what did not work too.
+
+## Beyond the eight weeks
+
+Built after the core system was working, because each one earns its place by
+making the data already in the database useful:
+
+| Feature | Where | Why it was worth building |
+|---|---|---|
+| Expense categorisation | `invoiceiq/categorize.py` | The `category` columns and the dashboard's grouping existed with nothing filling them. HSN/SAC codes are assigned by the GST Council, so a code match generalises across vendors in a way a keyword never does. |
+| Vendor memory | `invoiceiq/vendors.py` | The second invoice from a vendor should be easier than the first. Recovering a vendor GSTIN that OCR lost is the difference between claiming input tax credit and not. |
+| Question answering | `invoiceiq/ask.py` | "How much did we spend on travel last month?" is the real question. Answered by a parser rather than a language model, so the figures cannot be invented and nothing leaves the machine. |
+| Active-learning loop | `GET /training-data`, `GET /stats/corrections` | The corrections table was already a training set; it needed a way out of the database and a ranking of which fields to label first. |
+
+### Deliberately not built
+
+- **Email ingestion.** Needs a mailbox, stored credentials and an IMAP poller,
+  none of which can be tested honestly without an account. Upload, API and CLI
+  cover the same need.
+- **Handwritten kirana bills.** A different problem with a different model
+  (handwriting recognition), not a tweak to this pipeline. Listed under known
+  limits instead of half-solved.
+- **A generative answerer.** Rejected on purpose: a language model that invents
+  a GST figure is worse than no answer at all. See `ask.py`.

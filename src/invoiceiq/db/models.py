@@ -110,6 +110,12 @@ class Invoice(Base):
     # Full model output: confidences, boxes, provenance. Replayed by the review
     # UI and read by retraining.
     raw_extraction: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Corrections applied automatically - by the constraint solver or vendor
+    # memory - with the reason for each. Without these a reviewer opening a
+    # stored document cannot tell that its total was recovered from the amount
+    # in words rather than read off the page, which is exactly the provenance
+    # they need to judge it.
+    auto_corrections: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
     document: Mapped[Document] = relationship(back_populates="invoice")
 
