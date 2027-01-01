@@ -25,11 +25,17 @@ def build_pipeline(preset: str = "photo", seed: int | None = None):
         import albumentations as A
     except ImportError as exc:  # pragma: no cover - optional extra
         raise ImportError(
-            "Augmentation needs the 'ml' extra: pip install 'invoiceiq[ml]'"
+            "Augmentation needs the 'cv' extra: pip install 'invoiceiq[cv]'"
         ) from exc
 
     common = {
-        "bbox_params": A.BboxParams(format="pascal_voc", label_fields=["labels"], min_visibility=0.3)
+        "bbox_params": A.BboxParams(
+            format="pascal_voc", label_fields=["labels"], min_visibility=0.3
+        ),
+        # Albumentations 2.x draws from a generator owned by Compose. Seeding
+        # `random` or `numpy.random` does not touch it, so the seed has to be
+        # handed over here or it does nothing whatsoever.
+        "seed": seed,
     }
 
     if preset == "clean":
@@ -38,10 +44,10 @@ def build_pipeline(preset: str = "photo", seed: int | None = None):
     if preset == "scan":
         return A.Compose(
             [
-                A.Rotate(limit=2, border_mode=0, value=(255, 255, 255), p=0.7),
+                A.Rotate(limit=2, border_mode=0, fill=(255, 255, 255), p=0.7),
                 A.RandomBrightnessContrast(0.12, 0.12, p=0.5),
-                A.GaussNoise(var_limit=(5, 25), p=0.4),
-                A.ImageCompression(quality_lower=70, quality_upper=95, p=0.5),
+                A.GaussNoise(std_range=(0.009, 0.020), p=0.4),
+                A.ImageCompression(quality_range=(70, 95), p=0.5),
             ],
             **common,
         )
@@ -50,12 +56,12 @@ def build_pipeline(preset: str = "photo", seed: int | None = None):
         # Faded thermal receipts: low contrast, vertical streaks, heavy blur.
         return A.Compose(
             [
-                A.Rotate(limit=3, border_mode=0, value=(255, 255, 255), p=0.6),
+                A.Rotate(limit=3, border_mode=0, fill=(255, 255, 255), p=0.6),
                 A.RandomBrightnessContrast(brightness_limit=(-0.1, 0.35),
                                            contrast_limit=(-0.45, -0.1), p=0.9),
                 A.MotionBlur(blur_limit=(3, 9), p=0.6),
-                A.GaussNoise(var_limit=(10, 50), p=0.5),
-                A.ImageCompression(quality_lower=40, quality_upper=75, p=0.7),
+                A.GaussNoise(std_range=(0.012, 0.028), p=0.5),
+                A.ImageCompression(quality_range=(40, 75), p=0.7),
             ],
             **common,
         )
@@ -64,14 +70,14 @@ def build_pipeline(preset: str = "photo", seed: int | None = None):
     # stage is built to undo, so they must appear in training.
     return A.Compose(
         [
-            A.Perspective(scale=(0.02, 0.06), keep_size=True, pad_val=(255, 255, 255), p=0.7),
-            A.Rotate(limit=5, border_mode=0, value=(255, 255, 255), p=0.8),
+            A.Perspective(scale=(0.02, 0.06), keep_size=True, fill=(255, 255, 255), p=0.7),
+            A.Rotate(limit=5, border_mode=0, fill=(255, 255, 255), p=0.8),
             A.RandomBrightnessContrast(0.25, 0.25, p=0.8),
-            A.RandomShadow(shadow_roi=(0, 0, 1, 1), num_shadows_lower=1,
-                           num_shadows_upper=2, shadow_dimension=5, p=0.5),
+            A.RandomShadow(shadow_roi=(0, 0, 1, 1), num_shadows_limit=(1, 2),
+                           shadow_dimension=5, p=0.5),
             A.OneOf([A.MotionBlur(blur_limit=7), A.GaussianBlur(blur_limit=(3, 7))], p=0.6),
-            A.GaussNoise(var_limit=(10, 60), p=0.5),
-            A.ImageCompression(quality_lower=45, quality_upper=90, p=0.8),
+            A.GaussNoise(std_range=(0.012, 0.030), p=0.5),
+            A.ImageCompression(quality_range=(45, 90), p=0.8),
         ],
         **common,
     )
@@ -87,14 +93,8 @@ def augment_sample(
     outside the frame are dropped, with their labels, which is why the labels
     come back too.
     """
-    import numpy as np
 
     pipeline = build_pipeline(preset, seed)
-    if seed is not None:
-        import random as _random
-
-        _random.seed(seed)
-        np.random.seed(seed)
 
     clipped: list[list[int]] = []
     kept_labels: list[str] = []

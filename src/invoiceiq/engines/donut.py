@@ -202,6 +202,26 @@ class DonutEngine(ExtractionEngine):
         return extraction
 
     @staticmethod
+    def _sequence_value(value: Any) -> str:
+        """Render one ground-truth value as the model should learn to emit it.
+
+        Dates are the reason this exists. The synthetic generator stores them
+        as ``[2025, 1, 18]``, and interpolating that straight into the target
+        would train the model to emit a Python list repr - brackets, commas and
+        all - for a page that reads "18-Jan-2025". The downstream parser is
+        lenient enough to cope, so nothing visibly broke, but it is a strictly
+        harder generation task for no benefit and it spends tokens on
+        punctuation. ISO is unambiguous, fixed-length, and what normalised
+        Donut targets conventionally use.
+        """
+        if isinstance(value, (list, tuple)) and len(value) == 3:
+            try:
+                return f"{int(value[0]):04d}-{int(value[1]):02d}-{int(value[2]):02d}"
+            except (TypeError, ValueError):
+                return str(value)
+        return str(value)
+
+    @staticmethod
     def to_sequence(record: dict[str, Any]) -> str:
         """Ground-truth JSON -> Donut target sequence (used by training)."""
         labels = get_labels()
@@ -212,7 +232,8 @@ class DonutEngine(ExtractionEngine):
             name = spec["name"]
             value = record.get(name)
             if value not in (None, ""):
-                parts.append(f"<s_{name}>{value}</s_{name}>")
+                rendered = DonutEngine._sequence_value(value)
+                parts.append(f"<s_{name}>{rendered}</s_{name}>")
 
         items = record.get("line_items") or []
         if items:
@@ -223,7 +244,8 @@ class DonutEngine(ExtractionEngine):
                 for name in item_names:
                     value = item.get(name)
                     if value not in (None, ""):
-                        parts.append(f"<s_{name}>{value}</s_{name}>")
+                        rendered = DonutEngine._sequence_value(value)
+                        parts.append(f"<s_{name}>{rendered}</s_{name}>")
             parts.append("</s_line_items>")
 
         parts.append("</s_invoice>")

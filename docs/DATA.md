@@ -58,6 +58,32 @@ So the published rules-baseline numbers are measured on built-in-rendered
 digital PDFs and say so: they isolate extraction, and any error on a real scan
 is attributable to OCR rather than to the field logic.
 
+### Augmentation
+
+Four severity presets - `clean`, `scan`, `photo`, `thermal` - applied with
+Albumentations, which keeps the bounding boxes in step with the geometry. One
+rule: **never flip**. A horizontally flipped invoice is mirrored text, which
+does not exist in the wild, and training on it actively hurts; there is a test
+asserting no preset contains a flip.
+
+These presets are in the `cv` extra, not `ml`. They need numpy and OpenCV, and
+nothing else - grouping them with PyTorch meant the only way to exercise a
+documented feature was a 2 GB install, so CI never did, and three separate
+defects sat in them unnoticed:
+
+- every severity was silently ignored. Albumentations 2.x renamed
+  `quality_lower`/`quality_upper`, `var_limit` and `num_shadows_lower`; passing
+  the old names is not an error, so the library warned once and used its own
+  defaults;
+- **rotated pages were filled black.** `Rotate(value=...)` became
+  `Rotate(fill=...)`, and with the argument dropped the margin came out at
+  pixel value 0 instead of 255 - teaching a document model exactly the wrong
+  thing about margins. Measured, not assumed: a 20-degree rotation gave a
+  corner mean of 0.0 before and 255.0 after;
+- **the seed did nothing.** Albumentations 2.x draws from a generator owned by
+  `Compose`; seeding `random` and `numpy.random`, which is what the module did,
+  does not touch it. An augmented corpus described as reproducible was not.
+
 ### Layout variety beats document count
 
 15 layouts x 300 invoices each teaches a model what a total *is*. 1 layout x

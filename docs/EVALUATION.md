@@ -152,6 +152,36 @@ Header F1 moved 0.874 -> 0.907 -> 0.999 -> 1.000 as these were fixed. The
 per-field table is why: a single aggregate would have hidden two fields at
 zero behind fourteen at one.
 
+### The training data, checked without a GPU
+
+The LayoutLMv3 and Donut rows are empty, but the code that *builds* their
+training data can be wrong long before a GPU is involved - and was. Running
+`training/prepare_layoutlm.py` over the corpus reported:
+
+```
+Fields that could not be located in the text layer (check these):
+  invoice_date            40 / 40
+```
+
+The matcher looked for the canonical `2025-01-18` while the page printed
+`18-Jan-2025`, so **every** training example carried no date label at all. A
+model trained on that dataset could never have learned the field, and nothing
+would have said so until the GPU hours were already spent. Field values are now
+matched against the printed form first, then the canonical one, then the common
+Indian printed forms derived from it - which is what real labelled data needs,
+since it has no `_display` field to fall back on.
+
+The Donut target had the same root cause with a milder effect: dates are stored
+as `[2025, 1, 18]` and were interpolated straight into the sequence, training
+the model to emit a Python list repr for a page reading `18-Jan-2025`. The
+downstream parser is lenient enough that nothing visibly broke, so this is a
+quality fix rather than a bug fix - but it is a strictly harder generation task
+for no benefit. Targets now carry ISO dates.
+
+Both are covered by tests that assert every field present on an invoice is
+actually tagged on that invoice, so a silent relapse fails the suite rather
+than the training run.
+
 Every number here is reproducible from a script, per project rule 5.
 
 ## Reporting failures too

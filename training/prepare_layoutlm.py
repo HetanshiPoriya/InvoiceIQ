@@ -42,6 +42,56 @@ def key(text: str) -> str:
     return _NON_ALNUM.sub("", str(text).lower())
 
 
+def candidate_values(name: str, record: dict[str, Any]) -> list[str]:
+    """Every string a field might legitimately appear as on the page.
+
+    A date is stored canonically ("2025-01-18") and printed however the vendor's
+    software chose ("18-Jan-2025", "18/01/2025"). Matching only the canonical
+    form finds nothing, which silently left *every* training example with no
+    date label at all - the model could never have learned the field.
+
+    The synthetic generator records the printed form as ``<name>_display``, so
+    that is tried first. Real labelled data has no such field, so the common
+    Indian printed forms are generated from the canonical date as a fallback.
+    """
+    raw = record.get(name)
+    if raw in (None, ""):
+        return []
+
+    candidates: list[str] = []
+    display = record.get(f"{name}_display")
+    if display:
+        candidates.append(str(display))
+
+    # The generator writes dates as [year, month, day]; real labelled data
+    # writes them as ISO strings. Normalise both to ISO before deriving the
+    # printed forms, or the fallback below is unreachable for one of them.
+    iso = str(raw).strip()
+    if isinstance(raw, (list, tuple)) and len(raw) == 3:
+        try:
+            iso = f"{int(raw[0]):04d}-{int(raw[1]):02d}-{int(raw[2]):02d}"
+        except (TypeError, ValueError):
+            iso = ""
+    if iso:
+        candidates.append(iso)
+
+    match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", iso)
+    if match:
+        year, month, day = match.groups()
+        months = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+        name_of_month = months[int(month) - 1]
+        candidates += [
+            f"{day}-{month}-{year}", f"{day}/{month}/{year}", f"{day}.{month}.{year}",
+            f"{day}-{name_of_month}-{year}", f"{day} {name_of_month} {year}",
+            f"{day}-{month}-{year[2:]}", f"{day}/{month}/{year[2:]}",
+            f"{int(day)}-{int(month)}-{year}", f"{int(day)}/{int(month)}/{year}",
+        ]
+
+    seen: set[str] = set()
+    return [c for c in candidates if c and not (c in seen or seen.add(c))]
+
+
 def find_span(
     words: list[Word], value: str, taken: set[int], max_span: int = 12
 ) -> tuple[int, int] | None:
@@ -83,23 +133,24 @@ def tag_words(words: list[Word], record: dict[str, Any]) -> list[str]:
     taken: set[int] = set()
 
     header = [
-        (spec["name"], spec["label"], str(record.get(spec["name"]) or ""))
+        (spec["name"], spec["label"], candidate_values(spec["name"], record))
         for spec in labels.header_fields
     ]
     # Longest values first: "Shree Ganesh Traders Pvt Ltd" must claim its words
     # before "Traders" (a different field) can steal one of them.
-    header.sort(key=lambda entry: -len(entry[2]))
+    header.sort(key=lambda entry: -max((len(v) for v in entry[2]), default=0))
 
-    for name, label, value in header:
-        if not value:
-            continue
-        span = find_span(words, value, taken, max_span=1 if name in SINGLE_TOKEN_FIELDS else 12)
-        if span is None:
-            continue
-        start, end = span
-        for index in range(start, end + 1):
-            tags[index] = f"{'B' if index == start else 'I'}-{label}"
-            taken.add(index)
+    for name, label, values in header:
+        max_span = 1 if name in SINGLE_TOKEN_FIELDS else 12
+        for value in values:
+            span = find_span(words, value, taken, max_span=max_span)
+            if span is None:
+                continue
+            start, end = span
+            for index in range(start, end + 1):
+                tags[index] = f"{'B' if index == start else 'I'}-{label}"
+                taken.add(index)
+            break  # first form that is actually on the page wins
 
     item_labels = {spec["name"]: spec["label"] for spec in labels.item_fields}
     for item in record.get("line_items") or []:
@@ -182,7 +233,7 @@ def prepare(input_dir: Path, out_dir: Path, limit: int | None = None) -> int:
             # is a silent labelling bug, and it would quietly teach the model
             # that the field does not exist.
             for spec in get_labels().header_fields:
-                if record.get(spec["name"]) and f"B-{spec['label']}" not in tags:
+                if candidate_values(spec["name"], record) and f"B-{spec['label']}" not in tags:
                     unmatched[spec["name"]] = unmatched.get(spec["name"], 0) + 1
 
             sink.write(

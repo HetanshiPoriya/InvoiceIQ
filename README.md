@@ -281,7 +281,7 @@ score after each stage; the ablation is more interesting than the final number.
 make test
 ```
 
-360 tests, no network, no GPU, no model weights required. They cover GSTIN
+394 tests, no network, no GPU, no model weights required. They cover GSTIN
 checksums and repair, amount and date parsing (Indian grouping, currency noise,
 O/0 confusion, day-first dates), lakh/crore amount-in-words in both directions,
 every GST rule, the correction solver, BIO decoding including the malformed
@@ -291,7 +291,10 @@ must be numbers), storage path safety, HSN-based categorisation, vendor memory
 (including that it never overwrites a confident read), question parsing, email
 ingestion against an in-memory mailbox (including that a `../../etc/passwd.pdf`
 attachment cannot escape the storage directory), all four synthetic layouts
-end to end, and the synthetic generator's own consistency.
+end to end, BIO label derivation (including that every field really is
+locatable in the text layer), Donut target sequences, the augmentation presets
+(including that rotation fills margins white rather than black), and the
+synthetic generator's own consistency.
 
 Fixture PDFs are built by a ~60-line standard-library PDF writer, so the suite
 needs no WeasyPrint, no GTK and no sample files.
