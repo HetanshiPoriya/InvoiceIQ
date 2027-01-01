@@ -146,11 +146,7 @@ def repair_gstin(raw: str | None, max_edits: int = 2) -> tuple[str | None, bool]
     # including the case where the character actually present is illegal for
     # that position (an 'O' where a digit belongs), which has exactly one
     # replacement and so would be missed by a "more than one option" test.
-    positions = [
-        i
-        for i, ch in enumerate(candidate[:15])
-        if _allowed_variants(ch, i) != (ch,)
-    ]
+    positions = [i for i, ch in enumerate(candidate[:15]) if _allowed_variants(ch, i) != (ch,)]
     valid: set[str] = set()
 
     for edits in range(1, max_edits + 1):

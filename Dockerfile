@@ -28,9 +28,19 @@ WORKDIR /app
 
 # Copy metadata first so dependency installation is cached independently of
 # the source, which changes on every commit.
+# Which optional extras go into the image. The default is deliberately the
+# light set: it builds in a couple of minutes and reads digital PDFs, which is
+# the majority of real invoices. PaddleOCR and PyTorch add gigabytes, so scans
+# and the model engines are opt-in:
+#
+#     docker compose build --build-arg EXTRAS=pdf,cv,worker,db,app,synth,ocr
+#
+# INVOICEIQ_OCR_ENGINE below must name an engine the chosen extras provide.
+ARG EXTRAS=pdf,cv,worker,db,app,synth
+
 COPY pyproject.toml README.md ./
 COPY src/ ./src/
-RUN pip install --upgrade pip && pip install -e ".[pdf,cv,worker,db,app,synth]"
+RUN pip install --upgrade pip && pip install -e ".[${EXTRAS}]"
 
 COPY configs/ ./configs/
 COPY app/ ./app/

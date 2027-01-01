@@ -71,5 +71,9 @@ class PaddleOcrEngine(OcrEngine):
                 if not line:
                     continue
                 points, payload = line[0], line[1]
-                text, score = (payload[0], payload[1]) if isinstance(payload, list | tuple) else (payload, 0.0)
+                text, score = (
+                    (payload[0], payload[1])
+                    if isinstance(payload, list | tuple)
+                    else (payload, 0.0)
+                )
                 yield [list(p) for p in points], str(text), float(score)

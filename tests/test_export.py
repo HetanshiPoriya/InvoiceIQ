@@ -106,9 +106,9 @@ def test_gst_summary_excludes_invoices_with_validation_errors(results, good_invo
     sheet = build_workbook(results)["GST Summary"]
     rows = {row[0]: row for row in sheet.iter_rows(min_row=2, values_only=True)}
 
-    assert rows["2026-12"][1] == 0     # no invoices counted
-    assert rows["2026-12"][9] == 1     # one excluded
-    assert rows["2026-12"][8] == 0     # no ITC claimed
+    assert rows["2026-12"][1] == 0  # no invoices counted
+    assert rows["2026-12"][9] == 1  # one excluded
+    assert rows["2026-12"][8] == 0  # no ITC claimed
 
 
 def test_workbook_saves_and_reopens(results, tmp_path):

@@ -78,9 +78,9 @@ def test_rotation_really_produces_white_corners():
 
     sheet = np.full((400, 300, 3), 255, dtype="uint8")
     sheet[150:250, 80:220] = 0
-    rotated = A.Compose(
-        [A.Rotate(limit=(20, 20), border_mode=0, fill=(255, 255, 255), p=1.0)]
-    )(image=sheet)["image"]
+    rotated = A.Compose([A.Rotate(limit=(20, 20), border_mode=0, fill=(255, 255, 255), p=1.0)])(
+        image=sheet
+    )["image"]
 
     assert rotated[0:12, 0:12].mean() > 200
 
@@ -92,9 +92,9 @@ def test_nothing_is_ever_flipped():
 
     for preset in PRESETS:
         for transform in build_pipeline(preset).transforms:
-            assert not isinstance(
-                transform, (A.HorizontalFlip, A.VerticalFlip, A.Transpose)
-            ), f"{preset} contains a flip"
+            assert not isinstance(transform, (A.HorizontalFlip, A.VerticalFlip, A.Transpose)), (
+                f"{preset} contains a flip"
+            )
 
 
 def test_clean_preset_leaves_the_page_alone():

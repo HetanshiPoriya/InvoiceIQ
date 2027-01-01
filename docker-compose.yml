@@ -45,7 +45,13 @@ services:
       INVOICEIQ_EAGER: "false"
       INVOICEIQ_STORAGE_DIR: /app/storage
       INVOICEIQ_ENGINE: ${INVOICEIQ_ENGINE:-rules}
-      INVOICEIQ_OCR_ENGINE: ${INVOICEIQ_OCR_ENGINE:-paddle}
+      # "none" because the default image does not carry the ocr extra - see the
+      # EXTRAS build arg in the Dockerfile. Digital PDFs have a text layer and
+      # need no OCR; a scan uploaded to this stack gets no words, which the
+      # validator reports rather than hiding. Rebuild with the ocr extra and
+      # set INVOICEIQ_OCR_ENGINE=paddle to read scans.
+      INVOICEIQ_OCR_ENGINE: ${INVOICEIQ_OCR_ENGINE:-none}
+      # Only used when the image carries the vlm extra and INVOICEIQ_ENGINE=vlm.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
       # Shared so the worker writes the rendered page images the API serves.

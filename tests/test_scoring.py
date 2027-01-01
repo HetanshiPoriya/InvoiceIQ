@@ -80,14 +80,16 @@ def test_a_warning_alone_does_not_block_auto_approval():
 def test_fields_needing_review_covers_low_confidence_and_rule_targets():
     issues = [
         ValidationIssue(
-            rule="TOTAL_MISMATCH", severity=Severity.ERROR, message="x",
+            rule="TOTAL_MISMATCH",
+            severity=Severity.ERROR,
+            message="x",
             fields=["subtotal", "total"],
         )
     ]
     flagged = fields_needing_review(extraction(invoice_number=0.50), issues, THRESHOLDS)
 
-    assert "invoice_number" in flagged   # low confidence
-    assert "subtotal" in flagged         # named by a rule despite being confident
+    assert "invoice_number" in flagged  # low confidence
+    assert "subtotal" in flagged  # named by a rule despite being confident
 
 
 def test_confidence_bands():
@@ -117,7 +119,7 @@ def test_threshold_for_precision_maximises_coverage():
 
     assert point is not None
     assert point["precision"] == 1.0
-    assert point["coverage"] == 0.6   # three of five documents
+    assert point["coverage"] == 0.6  # three of five documents
 
 
 def test_threshold_returns_none_when_the_target_is_unreachable():

@@ -20,6 +20,7 @@ Two details that decide whether this works:
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -30,6 +31,25 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 from invoiceiq.config import get_labels  # noqa: E402
 
 BASE_MODEL = "microsoft/layoutlmv3-base"
+
+
+def report_to(no_mlflow: bool) -> list[str]:
+    """Log to MLflow only when it is actually installed.
+
+    ``report_to=["mlflow"]`` makes Transformers construct ``MLflowCallback``,
+    which raises ``RuntimeError`` if the package is missing - so a training run
+    died at setup on a machine without the ``ml`` extra's optional tracker,
+    after the model and dataset had already been built. Detect it instead.
+    """
+    if no_mlflow:
+        return []
+    if importlib.util.find_spec("mlflow") is None:
+        print(
+            "mlflow is not installed; training without experiment tracking "
+            "(pip install mlflow, or pass --no-mlflow to silence this)."
+        )
+        return []
+    return ["mlflow"]
 
 
 def load_examples(path: Path) -> list[dict]:
@@ -104,9 +124,13 @@ def build_metrics(id2label: dict[int, str]):
     """Entity-level precision, recall and F1, plus a per-field breakdown."""
     import numpy as np
 
-    def compute(eval_prediction):
-        from seqeval.metrics import classification_report, f1_score, precision_score, recall_score
+    # Import seqeval here, while the trainer is still being built, not inside
+    # ``compute``. Evaluation first runs at the end of epoch one, so a missing
+    # seqeval used to throw away a completed epoch of training - an hour on a
+    # T4 - to report a dependency that could have been checked in a second.
+    from seqeval.metrics import classification_report, f1_score, precision_score, recall_score
 
+    def compute(eval_prediction):
         logits, labels = eval_prediction
         predictions = np.argmax(logits, axis=2)
 
@@ -127,7 +151,9 @@ def build_metrics(id2label: dict[int, str]):
         if not true_labels:
             return {"precision": 0.0, "recall": 0.0, "f1": 0.0}
 
-        report = classification_report(true_labels, true_predictions, output_dict=True, zero_division=0)
+        report = classification_report(
+            true_labels, true_predictions, output_dict=True, zero_division=0
+        )
         metrics = {
             "precision": precision_score(true_labels, true_predictions, zero_division=0),
             "recall": recall_score(true_labels, true_predictions, zero_division=0),
@@ -143,10 +169,15 @@ def build_metrics(id2label: dict[int, str]):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data", type=Path, default=PROJECT_ROOT / "data" / "processed" / "layoutlm")
+    parser.add_argument(
+        "--data", type=Path, default=PROJECT_ROOT / "data" / "processed" / "layoutlm"
+    )
     parser.add_argument("--out", type=Path, default=PROJECT_ROOT / "models" / "layoutlmv3-invoice")
-    parser.add_argument("--base-model", default=BASE_MODEL,
-                        help="or a previous stage's checkpoint, to continue fine-tuning")
+    parser.add_argument(
+        "--base-model",
+        default=BASE_MODEL,
+        help="or a previous stage's checkpoint, to continue fine-tuning",
+    )
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--lr", type=float, default=2e-5)
     parser.add_argument("--batch-size", type=int, default=4)
@@ -158,6 +189,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
+        import seqeval  # noqa: F401  # build_metrics needs it at trainer-build time
         import torch
         from transformers import (
             EarlyStoppingCallback,
@@ -201,7 +233,7 @@ def main() -> int:
         greater_is_better=True,
         logging_steps=25,
         seed=args.seed,
-        report_to=[] if args.no_mlflow else ["mlflow"],
+        report_to=report_to(args.no_mlflow),
     )
 
     trainer = Trainer(
@@ -216,12 +248,16 @@ def main() -> int:
 
     trainer.train()
     metrics = trainer.evaluate()
-    print(json.dumps({k: round(v, 4) for k, v in metrics.items() if isinstance(v, float)}, indent=2))
+    print(
+        json.dumps({k: round(v, 4) for k, v in metrics.items() if isinstance(v, float)}, indent=2)
+    )
 
     args.out.mkdir(parents=True, exist_ok=True)
     trainer.save_model(str(args.out))
     processor.save_pretrained(str(args.out))
-    (args.out / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str), encoding="utf-8")
+    (args.out / "metrics.json").write_text(
+        json.dumps(metrics, indent=2, default=str), encoding="utf-8"
+    )
     (args.out / "MODEL_CARD.md").write_text(
         f"""# LayoutLMv3 - InvoiceIQ
 
@@ -230,7 +266,7 @@ invoices ({len(labels.bio_labels)} BIO labels).
 
 - training examples: {len(train_rows)} (validation {len(val_rows)}, split by vendor)
 - epochs: {args.epochs}, lr: {args.lr}, effective batch: {args.batch_size * args.grad_accum}
-- validation entity F1: {metrics.get('eval_f1', 0):.4f}
+- validation entity F1: {metrics.get("eval_f1", 0):.4f}
 
 ## Licence
 

@@ -42,9 +42,7 @@ def test_single_character_change_fails_the_checksum(position):
     characters = list(KNOWN_VALID)
     original = characters[position]
     replacement = next(
-        c
-        for c in ("1234567890" if original.isdigit() else "ABCDEFGHJKLMNP")
-        if c != original
+        c for c in ("1234567890" if original.isdigit() else "ABCDEFGHJKLMNP") if c != original
     )
     characters[position] = replacement
     mutated = "".join(characters)

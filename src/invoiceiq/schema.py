@@ -98,7 +98,9 @@ class ExtractedField(BaseModel):
         return cls(value=None, confidence=0.0)
 
     @classmethod
-    def from_words(cls, words: list[dict[str, Any]], source: Source = Source.MODEL) -> ExtractedField:
+    def from_words(
+        cls, words: list[dict[str, Any]], source: Source = Source.MODEL
+    ) -> ExtractedField:
         """Merge consecutive OCR words into one field (text joined, boxes unioned)."""
         if not words:
             return cls.empty()
@@ -214,7 +216,7 @@ class NormalizedInvoice(BaseModel):
     total: Decimal | None = None
     amount_in_words: str | None = None
     currency: str = "INR"
-    category: str | None = None   # filled by invoiceiq.categorize
+    category: str | None = None  # filled by invoiceiq.categorize
 
     @property
     def tax_total(self) -> Decimal:

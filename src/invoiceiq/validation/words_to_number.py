@@ -16,14 +16,37 @@ import re
 from decimal import Decimal
 
 UNITS: dict[str, int] = {
-    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
-    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
-    "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
-    "seventeen": 17, "eighteen": 18, "nineteen": 19,
+    "zero": 0,
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+    "thirteen": 13,
+    "fourteen": 14,
+    "fifteen": 15,
+    "sixteen": 16,
+    "seventeen": 17,
+    "eighteen": 18,
+    "nineteen": 19,
 }
 TENS: dict[str, int] = {
-    "twenty": 20, "thirty": 30, "forty": 40, "fourty": 40, "fifty": 50,
-    "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+    "twenty": 20,
+    "thirty": 30,
+    "forty": 40,
+    "fourty": 40,
+    "fifty": 50,
+    "sixty": 60,
+    "seventy": 70,
+    "eighty": 80,
+    "ninety": 90,
 }
 #: Multipliers, largest first. Crore and lakh close a group; hundred and
 #: thousand accumulate within one.
@@ -40,8 +63,24 @@ SCALES: dict[str, int] = {
     "hundreds": 100,
 }
 NOISE = {
-    "rupees", "rupee", "rs", "inr", "only", "and", "paise", "paisa", "paise.",
-    "of", "the", "indian", "nett", "net", "total", "amount", "words", "in",
+    "rupees",
+    "rupee",
+    "rs",
+    "inr",
+    "only",
+    "and",
+    "paise",
+    "paisa",
+    "paise.",
+    "of",
+    "the",
+    "indian",
+    "nett",
+    "net",
+    "total",
+    "amount",
+    "words",
+    "in",
 }
 FRACTION_RE = re.compile(r"(\d{1,2})\s*/\s*100")
 
@@ -154,9 +193,26 @@ def number_to_words(amount: Decimal | int | float) -> str:
 
 
 _ONES = [
-    "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
-    "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
-    "Seventeen", "Eighteen", "Nineteen",
+    "",
+    "One",
+    "Two",
+    "Three",
+    "Four",
+    "Five",
+    "Six",
+    "Seven",
+    "Eight",
+    "Nine",
+    "Ten",
+    "Eleven",
+    "Twelve",
+    "Thirteen",
+    "Fourteen",
+    "Fifteen",
+    "Sixteen",
+    "Seventeen",
+    "Eighteen",
+    "Nineteen",
 ]
 _TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"]
 

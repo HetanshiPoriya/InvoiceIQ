@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from invoiceiq.schema import Status
+
 
 def upload(client, path, name="invoice.pdf"):
     with open(path, "rb") as fh:
@@ -47,9 +49,7 @@ def test_the_same_file_twice_is_flagged_as_a_duplicate(api_client, sample_pdf):
 
 
 def test_invalid_file_type_is_rejected(api_client):
-    response = api_client.post(
-        "/documents", files={"files": ("notes.txt", b"hello", "text/plain")}
-    )
+    response = api_client.post("/documents", files={"files": ("notes.txt", b"hello", "text/plain")})
 
     assert response.status_code == 400
     assert "not a PDF" in response.json()["detail"]
@@ -178,3 +178,56 @@ def test_delete_removes_the_document_and_its_files(api_client, sample_pdf):
     assert api_client.delete(f"/documents/{document_id}").status_code == 204
     assert api_client.get(f"/documents/{document_id}").status_code == 404
     assert not storage.exists(document_id)
+
+
+def test_a_rescan_of_the_same_invoice_is_flagged_not_refused(api_client, sample_pdf, broken_pdf):
+    """Regression, found by running the app rather than the suite.
+
+    A re-scan of paper already on file is a *different file* recording the
+    *same invoice* - the case the existing duplicate test never covered,
+    because it re-uploads the identical bytes and SHA-256 catches those before
+    they reach the database.
+
+    ``invoices`` carried a UNIQUE constraint on (vendor_gstin, invoice_number).
+    The pipeline detected the duplicate, attached the error, set duplicate_of
+    and forced review - and then crashed on INSERT, leaving the document stuck
+    in PROCESSING and the reviewer with nothing to look at.
+    """
+    first = api_client.post(
+        "/documents", files={"files": ("good.pdf", sample_pdf.read_bytes(), "application/pdf")}
+    ).json()["documents"][0]["id"]
+
+    response = api_client.post(
+        "/documents", files={"files": ("rescan.pdf", broken_pdf.read_bytes(), "application/pdf")}
+    )
+    assert response.status_code == 202
+    second = response.json()["documents"][0]["id"]
+    assert second != first
+
+    stored = api_client.get(f"/documents/{second}").json()
+    assert stored["status"] == str(Status.NEEDS_REVIEW)
+    rules = {issue["rule"] for issue in stored["issues"]}
+    assert "DUPLICATE_INVOICE" in rules
+    assert any(
+        issue["severity"] == "ERROR"
+        for issue in stored["issues"]
+        if issue["rule"] == "DUPLICATE_INVOICE"
+    )
+
+    # Both documents are on file, and the second points at the first.
+    listed = {d["id"]: d for d in api_client.get("/documents").json()["documents"]}
+    assert len(listed) == 2
+    assert listed[second]["duplicate_of"] == first
+    assert listed[second]["status"] != "PROCESSING"
+
+
+def test_a_duplicate_invoice_never_auto_approves(api_client, sample_pdf, broken_pdf):
+    """A duplicate is an ERROR, and an ERROR must block auto-approval."""
+    api_client.post(
+        "/documents", files={"files": ("good.pdf", sample_pdf.read_bytes(), "application/pdf")}
+    )
+    second = api_client.post(
+        "/documents", files={"files": ("rescan.pdf", broken_pdf.read_bytes(), "application/pdf")}
+    ).json()["documents"][0]["id"]
+
+    assert api_client.get(f"/documents/{second}").json()["status"] != str(Status.AUTO_APPROVED)

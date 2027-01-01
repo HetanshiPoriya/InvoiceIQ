@@ -191,8 +191,11 @@ def solve_amounts(
     if derived_total is not None and derived_total not in options.get("total", []):
         options.setdefault("total", []).append(derived_total)
     if invoice.total is not None and invoice.total > ZERO:
-        derived_subtotal = invoice.total - invoice.tax_total + (invoice.discount or ZERO) - (
-            invoice.round_off or ZERO
+        derived_subtotal = (
+            invoice.total
+            - invoice.tax_total
+            + (invoice.discount or ZERO)
+            - (invoice.round_off or ZERO)
         )
         if derived_subtotal > ZERO and derived_subtotal not in options.get("subtotal", []):
             options.setdefault("subtotal", []).append(derived_subtotal)
@@ -249,8 +252,7 @@ def solve_amounts(
                 old_value=field.value,
                 new_value=new_value,
                 reason=(
-                    f"Arithmetic error fell from {baseline_error} to {best_error} "
-                    "with this value"
+                    f"Arithmetic error fell from {baseline_error} to {best_error} with this value"
                 ),
                 source=Source.RULE,
             )

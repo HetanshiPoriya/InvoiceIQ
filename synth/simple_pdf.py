@@ -93,8 +93,15 @@ def write_pdf(lines: list[Line], path: Path | str) -> Path:
     return path
 
 
-def _money_row(label: str, value: Any, x_label: float, x_value: float, y: float,
-               size: float = 9, bold: bool = False) -> list[Line]:
+def _money_row(
+    label: str,
+    value: Any,
+    x_label: float,
+    x_value: float,
+    y: float,
+    size: float = 9,
+    bold: bool = False,
+) -> list[Line]:
     """A right-aligned amount with its label, the way invoices print them."""
     if value in (None, ""):
         return []
@@ -192,8 +199,11 @@ def invoice_lines(record: dict[str, Any], layout: str = "classic") -> list[Line]
 
     header_y = body_top + 65
     for x, label in (
-        (desc_x, "Description"), (hsn_x, "HSN"), (qty_x, "Qty"),
-        (rate_x, "Rate"), (gst_x, "GST %"),
+        (desc_x, "Description"),
+        (hsn_x, "HSN"),
+        (qty_x, "Qty"),
+        (rate_x, "Rate"),
+        (gst_x, "GST %"),
     ):
         lines.append((x, header_y, label, 9, True))
     lines.append((amount_x - _text_width("Amount", 9), header_y, "Amount", 9, True))
@@ -220,8 +230,10 @@ def invoice_lines(record: dict[str, Any], layout: str = "classic") -> list[Line]
         lines += _money_row("Discount", get("discount"), label_x, amount_x, y)
     half = get("half_rate", "")
     for name, label in (
-        ("cgst", f"CGST {half}%"), ("sgst", f"SGST {half}%"),
-        ("igst", f"IGST {get('headline_rate', '')}%"), ("cess", "Cess"),
+        ("cgst", f"CGST {half}%"),
+        ("sgst", f"SGST {half}%"),
+        ("igst", f"IGST {get('headline_rate', '')}%"),
+        ("cess", "Cess"),
     ):
         if get(name):
             y += 15
@@ -238,12 +250,18 @@ def invoice_lines(record: dict[str, Any], layout: str = "classic") -> list[Line]
 
     y += 30
     lines.append((MARGIN, y, "Declaration: Goods once sold will not be taken back.", 8, False))
-    lines.append((right - _text_width("Authorised Signatory", 8.5), y + 24,
-                  "Authorised Signatory", 8.5, False))
+    lines.append(
+        (
+            right - _text_width("Authorised Signatory", 8.5),
+            y + 24,
+            "Authorised Signatory",
+            8.5,
+            False,
+        )
+    )
     return lines
 
 
-def write_invoice_pdf(record: dict[str, Any], path: Path | str,
-                      layout: str = "classic") -> Path:
+def write_invoice_pdf(record: dict[str, Any], path: Path | str, layout: str = "classic") -> Path:
     """Render one synthetic invoice record to a PDF with a real text layer."""
     return write_pdf(invoice_lines(record, layout), path)

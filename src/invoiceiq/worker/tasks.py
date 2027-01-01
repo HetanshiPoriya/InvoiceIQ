@@ -94,6 +94,9 @@ def fetch_email_task(limit: int = 50, engine: str | None = None) -> dict:
 
     logger.info(
         "Email ingestion: %d message(s), %d ingested, %d duplicate(s), %d rejected",
-        report.messages_seen, report.ingested, len(report.duplicates), len(report.rejected),
+        report.messages_seen,
+        report.ingested,
+        len(report.duplicates),
+        len(report.rejected),
     )
     return {**report.as_dict(), "configured": True}

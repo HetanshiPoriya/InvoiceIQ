@@ -124,9 +124,7 @@ def test_gst_question_separates_tax_from_total(api_client, sample_pdf):
 
 def test_category_filter_is_applied(api_client, sample_pdf):
     _approved_invoice(api_client, sample_pdf)
-    hit = api_client.get(
-        "/ask", params={"q": "spend on office supplies in December 2026"}
-    ).json()
+    hit = api_client.get("/ask", params={"q": "spend on office supplies in December 2026"}).json()
     miss = api_client.get("/ask", params={"q": "spend on travel in December 2026"}).json()
     assert "3,304.00" in hit["answer"]
     assert "No accepted invoices" in miss["answer"]

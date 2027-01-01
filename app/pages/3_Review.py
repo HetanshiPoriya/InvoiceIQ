@@ -54,8 +54,10 @@ if not documents:
 default_id = st.session_state.get("review_document_id")
 needs_review = [d for d in documents if d["status"] == "NEEDS_REVIEW"]
 options = [d["id"] for d in documents]
-index = options.index(default_id) if default_id in options else (
-    options.index(needs_review[0]["id"]) if needs_review else 0
+index = (
+    options.index(default_id)
+    if default_id in options
+    else (options.index(needs_review[0]["id"]) if needs_review else 0)
 )
 
 document_id = st.selectbox(
@@ -111,9 +113,7 @@ with image_column:
 
         image = Image.open(io.BytesIO(raw))
         if show_boxes:
-            image = draw_fields(
-                image, extraction, flagged, field_review_threshold
-            )
+            image = draw_fields(image, extraction, flagged, field_review_threshold)
         st.image(image, width="stretch")
     except Exception as exc:
         st.warning(f"No page image available ({exc}).")

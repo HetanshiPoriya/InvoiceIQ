@@ -39,9 +39,21 @@ REMEMBERED_FIELDS = ("vendor_name", "vendor_address", "place_of_supply")
 # "SHREE GANESH TRADERS PVT LTD", so suffixes and punctuation are dropped
 # before comparing.
 _SUFFIXES = (
-    "private limited", "pvt ltd", "pvt. ltd.", "pvt limited", "private ltd",
-    "limited", "ltd", "llp", "inc", "co", "company", "and sons", "& sons",
-    "enterprises", "enterprise",
+    "private limited",
+    "pvt ltd",
+    "pvt. ltd.",
+    "pvt limited",
+    "private ltd",
+    "limited",
+    "ltd",
+    "llp",
+    "inc",
+    "co",
+    "company",
+    "and sons",
+    "& sons",
+    "enterprises",
+    "enterprise",
 )
 MIN_NAME_SCORE = 88.0  # rapidfuzz token_sort_ratio; below this, treat as a different vendor
 
@@ -167,8 +179,11 @@ def match_profile(
         from rapidfuzz import fuzz
     except ModuleNotFoundError:  # pragma: no cover - rapidfuzz is a core dependency
         return next(
-            (p for p in profiles.values()
-             if any(normalize_name(n) == target for n in p.names_seen)),
+            (
+                p
+                for p in profiles.values()
+                if any(normalize_name(n) == target for n in p.names_seen)
+            ),
             None,
         )
 

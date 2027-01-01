@@ -78,14 +78,31 @@ def candidate_values(name: str, record: dict[str, Any]) -> list[str]:
     match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", iso)
     if match:
         year, month, day = match.groups()
-        months = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+        months = (
+            "Jan",
+            "Feb",
+            "Mar",
+            "Apr",
+            "May",
+            "Jun",
+            "Jul",
+            "Aug",
+            "Sep",
+            "Oct",
+            "Nov",
+            "Dec",
+        )
         name_of_month = months[int(month) - 1]
         candidates += [
-            f"{day}-{month}-{year}", f"{day}/{month}/{year}", f"{day}.{month}.{year}",
-            f"{day}-{name_of_month}-{year}", f"{day} {name_of_month} {year}",
-            f"{day}-{month}-{year[2:]}", f"{day}/{month}/{year[2:]}",
-            f"{int(day)}-{int(month)}-{year}", f"{int(day)}/{int(month)}/{year}",
+            f"{day}-{month}-{year}",
+            f"{day}/{month}/{year}",
+            f"{day}.{month}.{year}",
+            f"{day}-{name_of_month}-{year}",
+            f"{day} {name_of_month} {year}",
+            f"{day}-{month}-{year[2:]}",
+            f"{day}/{month}/{year[2:]}",
+            f"{int(day)}-{int(month)}-{year}",
+            f"{int(day)}/{int(month)}/{year}",
         ]
 
     seen: set[str] = set()
@@ -207,9 +224,10 @@ def prepare(input_dir: Path, out_dir: Path, limit: int | None = None) -> int:
     written = 0
     unmatched: dict[str, int] = {}
 
-    with ground_truth.open(encoding="utf-8") as source, (out_dir / "dataset.jsonl").open(
-        "w", encoding="utf-8"
-    ) as sink:
+    with (
+        ground_truth.open(encoding="utf-8") as source,
+        (out_dir / "dataset.jsonl").open("w", encoding="utf-8") as sink,
+    ):
         for line_number, line in enumerate(source):
             if limit is not None and written >= limit:
                 break
@@ -270,7 +288,9 @@ def prepare(input_dir: Path, out_dir: Path, limit: int | None = None) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=PROJECT_ROOT / "data" / "synthetic")
-    parser.add_argument("--out", type=Path, default=PROJECT_ROOT / "data" / "processed" / "layoutlm")
+    parser.add_argument(
+        "--out", type=Path, default=PROJECT_ROOT / "data" / "processed" / "layoutlm"
+    )
     parser.add_argument("--limit", type=int, default=None)
     args = parser.parse_args()
     prepare(args.input, args.out, args.limit)

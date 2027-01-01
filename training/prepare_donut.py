@@ -48,9 +48,10 @@ def prepare(input_dir: Path, out_dir: Path, limit: int | None = None, dpi: int =
     images_dir.mkdir(parents=True, exist_ok=True)
     written = 0
 
-    with ground_truth.open(encoding="utf-8") as source, (out_dir / "dataset.jsonl").open(
-        "w", encoding="utf-8"
-    ) as sink:
+    with (
+        ground_truth.open(encoding="utf-8") as source,
+        (out_dir / "dataset.jsonl").open("w", encoding="utf-8") as sink,
+    ):
         for line in source:
             if limit is not None and written >= limit:
                 break

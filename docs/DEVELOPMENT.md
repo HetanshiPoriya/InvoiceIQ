@@ -45,12 +45,29 @@ make api      # http://localhost:8000/docs
 make app      # http://localhost:8501   (separate terminal)
 ```
 
+`make init-db` calls `create_all`, which creates missing tables but never
+alters existing ones. A database created before a schema change therefore keeps
+the old definition - and SQLite cannot drop a constraint in place. If you have
+a `invoiceiq.db` from an earlier commit, delete it and re-run `make init-db`;
+on Postgres, apply the change by hand. There is no migration tool here on
+purpose: the data is disposable development data, and pretending otherwise
+would mean carrying Alembic for a project whose only production schema is the
+one you start with.
+
 `INVOICEIQ_EAGER=true` is the default, so nothing else needs to be running. For
 the full async stack:
 
 ```bash
 docker compose up --build
 ```
+
+The image installs whichever extras the `EXTRAS` build arg names, defaulting to
+the light set (`pdf,cv,worker,db,app,synth`) so the build stays a couple of
+minutes. `INVOICEIQ_OCR_ENGINE` in `docker-compose.yml` defaults to `none` to
+match: the default image genuinely has no OCR backend, and defaulting to an
+engine it cannot import would only fail later, inside the worker. Add `ocr` to
+`EXTRAS` and set `INVOICEIQ_OCR_ENGINE=paddle` to read scans; add `ml` for the
+LayoutLMv3 and Donut engines, `vlm` for the Claude fallback.
 
 ## Day-to-day
 

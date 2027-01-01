@@ -20,9 +20,24 @@ STATUS_BADGES = {
 }
 
 HEADER_FIELDS = (
-    "vendor_name", "vendor_gstin", "vendor_address", "buyer_name", "buyer_gstin",
-    "invoice_number", "invoice_date", "due_date", "place_of_supply", "subtotal",
-    "discount", "cgst", "sgst", "igst", "cess", "round_off", "total", "amount_in_words",
+    "vendor_name",
+    "vendor_gstin",
+    "vendor_address",
+    "buyer_name",
+    "buyer_gstin",
+    "invoice_number",
+    "invoice_date",
+    "due_date",
+    "place_of_supply",
+    "subtotal",
+    "discount",
+    "cgst",
+    "sgst",
+    "igst",
+    "cess",
+    "round_off",
+    "total",
+    "amount_in_words",
 )
 MONEY_FIELDS = ("subtotal", "discount", "cgst", "sgst", "igst", "cess", "round_off", "total")
 
@@ -48,7 +63,9 @@ def api_post_files(path: str, files: list, **params) -> Any:
 
     response = requests.post(
         f"{API_URL}{path}",
-        files=[("files", (f.name, f.getvalue(), f.type or "application/octet-stream")) for f in files],
+        files=[
+            ("files", (f.name, f.getvalue(), f.type or "application/octet-stream")) for f in files
+        ],
         params=params,
         timeout=300,
     )
@@ -98,8 +115,9 @@ def status_badge(status: str) -> str:
     )
 
 
-def confidence_colour(confidence: float, review_threshold: float = 0.70,
-                      approve_threshold: float = 0.90) -> str:
+def confidence_colour(
+    confidence: float, review_threshold: float = 0.70, approve_threshold: float = 0.90
+) -> str:
     if confidence >= approve_threshold:
         return "#16a34a"
     if confidence >= review_threshold:
@@ -110,16 +128,26 @@ def confidence_colour(confidence: float, review_threshold: float = 0.70,
 def field_colour(name: str) -> str:
     """Per-field highlight colour, mirroring configs/labels.yaml."""
     palette = {
-        "vendor_name": "#2563eb", "vendor_gstin": "#1d4ed8", "vendor_address": "#60a5fa",
-        "buyer_name": "#7c3aed", "buyer_gstin": "#9333ea", "invoice_number": "#db2777",
-        "invoice_date": "#e11d48", "place_of_supply": "#f59e0b", "subtotal": "#0d9488",
-        "cgst": "#059669", "sgst": "#10b981", "igst": "#34d399", "total": "#16a34a",
+        "vendor_name": "#2563eb",
+        "vendor_gstin": "#1d4ed8",
+        "vendor_address": "#60a5fa",
+        "buyer_name": "#7c3aed",
+        "buyer_gstin": "#9333ea",
+        "invoice_number": "#db2777",
+        "invoice_date": "#e11d48",
+        "place_of_supply": "#f59e0b",
+        "subtotal": "#0d9488",
+        "cgst": "#059669",
+        "sgst": "#10b981",
+        "igst": "#34d399",
+        "total": "#16a34a",
     }
     return palette.get(name, "#f59e0b")
 
 
-def draw_fields(image, extraction: dict, flagged: set[str] | None = None,
-                review_threshold: float = 0.70):
+def draw_fields(
+    image, extraction: dict, flagged: set[str] | None = None, review_threshold: float = 0.70
+):
     """Draw a labelled box over every extracted field.
 
     Low-confidence fields are drawn in red, so a reviewer can see at a glance
@@ -136,7 +164,9 @@ def draw_fields(image, extraction: dict, flagged: set[str] | None = None,
         if not bbox:
             return
         confidence = float(field.get("confidence") or 0)
-        colour = "#dc2626" if (confidence < review_threshold or name in flagged) else field_colour(name)
+        colour = (
+            "#dc2626" if (confidence < review_threshold or name in flagged) else field_colour(name)
+        )
         draw.rectangle(bbox, outline=colour, width=3)
         label = f"{name} {confidence:.2f}"
         text_y = max(bbox[1] - 15, 0)

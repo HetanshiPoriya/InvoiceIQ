@@ -41,9 +41,20 @@ PAISE = Decimal("0.01")
 
 DOC_TITLES = ("Tax Invoice", "TAX INVOICE", "GST Invoice", "Invoice", "Bill of Supply")
 BUSINESS_SUFFIXES = (
-    "Traders", "Enterprises", "& Sons", "Industries Pvt Ltd", "Trading Co.",
-    "Agencies", "Distributors", "Solutions Pvt Ltd", "Stores", "Marketing",
-    "Supplies", "Corporation", "Technologies Pvt Ltd", "Sales & Service",
+    "Traders",
+    "Enterprises",
+    "& Sons",
+    "Industries Pvt Ltd",
+    "Trading Co.",
+    "Agencies",
+    "Distributors",
+    "Solutions Pvt Ltd",
+    "Stores",
+    "Marketing",
+    "Supplies",
+    "Corporation",
+    "Technologies Pvt Ltd",
+    "Sales & Service",
 )
 PRODUCTS: tuple[tuple[str, str, str, int, int], ...] = (
     # (description, HSN, unit, min paise price, max paise price)
@@ -88,9 +99,18 @@ CITIES: dict[str, tuple[str, ...]] = {
     "32": ("Kochi", "Thiruvananthapuram", "Kozhikode"),
 }
 STREETS = (
-    "MG Road", "Gandhi Nagar", "Station Road", "Industrial Estate Phase II",
-    "Ring Road", "Nehru Place", "Market Yard", "Civil Lines", "Sector 18",
-    "Anna Salai", "Link Road", "Shivaji Chowk",
+    "MG Road",
+    "Gandhi Nagar",
+    "Station Road",
+    "Industrial Estate Phase II",
+    "Ring Road",
+    "Nehru Place",
+    "Market Yard",
+    "Civil Lines",
+    "Sector 18",
+    "Anna Salai",
+    "Link Road",
+    "Shivaji Chowk",
 )
 
 
@@ -152,13 +172,46 @@ def random_pan(rng: random.Random) -> str:
 
 def random_business(rng: random.Random) -> str:
     first = rng.choice(
-        ("Shree", "Sri", "New", "Royal", "Bharat", "Krishna", "Ganesh", "Laxmi",
-         "Siddhi", "Apex", "Prime", "Unity", "Sunrise", "Galaxy", "Metro",
-         "National", "Universal", "Supreme", "Vishal", "Anand")
+        (
+            "Shree",
+            "Sri",
+            "New",
+            "Royal",
+            "Bharat",
+            "Krishna",
+            "Ganesh",
+            "Laxmi",
+            "Siddhi",
+            "Apex",
+            "Prime",
+            "Unity",
+            "Sunrise",
+            "Galaxy",
+            "Metro",
+            "National",
+            "Universal",
+            "Supreme",
+            "Vishal",
+            "Anand",
+        )
     )
     second = rng.choice(
-        ("Ganesh", "Kumar", "Electronics", "Agro", "Textile", "Steel", "Paper",
-         "Hardware", "Pharma", "Auto", "Infotech", "Packaging", "Chemicals", "")
+        (
+            "Ganesh",
+            "Kumar",
+            "Electronics",
+            "Agro",
+            "Textile",
+            "Steel",
+            "Paper",
+            "Hardware",
+            "Pharma",
+            "Auto",
+            "Infotech",
+            "Packaging",
+            "Chemicals",
+            "",
+        )
     )
     name = " ".join(p for p in (first, second) if p)
     return f"{name} {rng.choice(BUSINESS_SUFFIXES)}"
@@ -198,7 +251,9 @@ def make_invoice(rng: random.Random, index: int = 0) -> GeneratedInvoice:
     """
     config = get_gst_config()
     usable_states = [code for code in CITIES if code in config.state_codes]
-    rates = [r for r in config.rates if r in {Decimal("5"), Decimal("12"), Decimal("18"), Decimal("28")}]
+    rates = [
+        r for r in config.rates if r in {Decimal("5"), Decimal("12"), Decimal("18"), Decimal("28")}
+    ]
     rates = rates or [Decimal("18")]
 
     seller_state = rng.choice(usable_states)
@@ -349,7 +404,9 @@ def render_html(invoice: GeneratedInvoice, template_name: str, theme: dict[str, 
     try:
         from jinja2 import Environment, FileSystemLoader, select_autoescape
     except ImportError as exc:  # pragma: no cover - optional extra
-        raise ImportError("Rendering needs the 'synth' extra: pip install 'invoiceiq[synth]'") from exc
+        raise ImportError(
+            "Rendering needs the 'synth' extra: pip install 'invoiceiq[synth]'"
+        ) from exc
     from themes import theme_css  # noqa: PLC0415 - local module
 
     environment = Environment(
@@ -476,7 +533,10 @@ def main() -> int:
     args = parser.parse_args()
 
     records = generate(
-        args.count, args.out, seed=args.seed, render_pdf=not args.no_pdf,
+        args.count,
+        args.out,
+        seed=args.seed,
+        render_pdf=not args.no_pdf,
         start_index=args.start_index,
     )
     print(f"Generated {len(records)} invoices in {args.out}")

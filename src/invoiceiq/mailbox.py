@@ -143,7 +143,9 @@ def extract_attachments(
             )
         )
         if len(found) >= max_attachments:
-            logger.info("Message %s has more than %d attachments; rest ignored", uid, max_attachments)
+            logger.info(
+                "Message %s has more than %d attachments; rest ignored", uid, max_attachments
+            )
             break
     return found
 

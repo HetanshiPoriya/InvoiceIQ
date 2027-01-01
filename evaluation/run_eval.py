@@ -40,7 +40,11 @@ def load_ground_truth(data_dir: Path, split_file: Path | None) -> list[dict[str,
 
     wanted: set[str] | None = None
     if split_file and split_file.exists():
-        wanted = {line.strip() for line in split_file.read_text(encoding="utf-8").splitlines() if line.strip()}
+        wanted = {
+            line.strip()
+            for line in split_file.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        }
 
     records: list[dict[str, Any]] = []
     with ground_truth_path.open(encoding="utf-8") as fh:
@@ -63,8 +67,11 @@ def resolve_source(data_dir: Path, record: dict) -> Path | None:
             candidate = data_dir / value
             if candidate.exists():
                 return candidate
-    for pattern in (f"**/{record['document_id']}.pdf", f"**/{record['document_id']}.png",
-                    f"**/{record['document_id']}.jpg"):
+    for pattern in (
+        f"**/{record['document_id']}.pdf",
+        f"**/{record['document_id']}.png",
+        f"**/{record['document_id']}.jpg",
+    ):
         found = next(data_dir.glob(pattern), None)
         if found is not None:
             return found

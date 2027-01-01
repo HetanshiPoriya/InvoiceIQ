@@ -24,8 +24,9 @@ test:  ## Run the test suite
 test-cov:  ## Run tests with a coverage report
 	$(PYTEST) --cov=invoiceiq --cov-report=term-missing
 
-lint:  ## Lint with ruff
+lint:  ## Lint and check formatting with ruff
 	$(PY) -m ruff check src tests synth training evaluation app scripts
+	$(PY) -m ruff format --check src tests synth training evaluation app scripts
 
 format:  ## Auto-format with ruff
 	$(PY) -m ruff format src tests synth training evaluation app scripts

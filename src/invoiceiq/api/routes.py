@@ -193,7 +193,9 @@ def review_document(
 
 
 @router.post(
-    "/documents/{document_id}/reprocess", response_model=schemas.ReprocessResponse, tags=["documents"]
+    "/documents/{document_id}/reprocess",
+    response_model=schemas.ReprocessResponse,
+    tags=["documents"],
 )
 def reprocess_document(
     document_id: str,
@@ -220,7 +222,11 @@ def reprocess_document(
     )
 
 
-@router.get("/documents/{document_id}/compare", response_model=schemas.ComparisonResponse, tags=["documents"])
+@router.get(
+    "/documents/{document_id}/compare",
+    response_model=schemas.ComparisonResponse,
+    tags=["documents"],
+)
 def compare_document(
     document_id: str,
     engines: str = Query("rules", description="comma-separated engine names"),
@@ -249,7 +255,9 @@ def compare_document(
     )
 
 
-@router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["documents"])
+@router.delete(
+    "/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["documents"]
+)
 def delete_document(
     document_id: str,
     session: Session = Depends(db_session),
@@ -375,9 +383,13 @@ def vendor_profiles(session: Session = Depends(db_session)) -> list[schemas.Vend
     profiles = build_profiles(repo.vendor_records(session))
     rows = [
         schemas.VendorProfileRow(
-            gstin=p.gstin, name=p.name, address=p.address,
-            place_of_supply=p.place_of_supply, number_prefix=p.number_prefix,
-            category=p.category, documents=p.documents,
+            gstin=p.gstin,
+            name=p.name,
+            address=p.address,
+            place_of_supply=p.place_of_supply,
+            number_prefix=p.number_prefix,
+            category=p.category,
+            documents=p.documents,
         )
         for p in profiles.values()
     ]

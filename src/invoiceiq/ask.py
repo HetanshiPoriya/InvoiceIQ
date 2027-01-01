@@ -30,10 +30,30 @@ from typing import Any
 ZERO = Decimal("0")
 
 MONTHS = {
-    "january": 1, "jan": 1, "february": 2, "feb": 2, "march": 3, "mar": 3,
-    "april": 4, "apr": 4, "may": 5, "june": 6, "jun": 6, "july": 7, "jul": 7,
-    "august": 8, "aug": 8, "september": 9, "sep": 9, "sept": 9, "october": 10,
-    "oct": 10, "november": 11, "nov": 11, "december": 12, "dec": 12,
+    "january": 1,
+    "jan": 1,
+    "february": 2,
+    "feb": 2,
+    "march": 3,
+    "mar": 3,
+    "april": 4,
+    "apr": 4,
+    "may": 5,
+    "june": 6,
+    "jun": 6,
+    "july": 7,
+    "jul": 7,
+    "august": 8,
+    "aug": 8,
+    "september": 9,
+    "sep": 9,
+    "sept": 9,
+    "october": 10,
+    "oct": 10,
+    "november": 11,
+    "nov": 11,
+    "december": 12,
+    "dec": 12,
 }
 
 # What the parser can answer, shown back to the user when it cannot.
@@ -47,12 +67,62 @@ EXAMPLES = (
 )
 
 _STOPWORDS = {
-    "the", "a", "an", "in", "on", "for", "of", "to", "from", "we", "did", "do",
-    "was", "is", "are", "much", "many", "how", "what", "total", "spend", "spent",
-    "paid", "pay", "invoice", "invoices", "bill", "bills", "show", "me", "all",
-    "last", "this", "month", "year", "quarter", "week", "vendor", "vendors",
-    "category", "categories", "gst", "tax", "itc", "credit", "input", "available",
-    "and", "by", "between", "during", "since", "over", "top", "biggest", "largest",
+    "the",
+    "a",
+    "an",
+    "in",
+    "on",
+    "for",
+    "of",
+    "to",
+    "from",
+    "we",
+    "did",
+    "do",
+    "was",
+    "is",
+    "are",
+    "much",
+    "many",
+    "how",
+    "what",
+    "total",
+    "spend",
+    "spent",
+    "paid",
+    "pay",
+    "invoice",
+    "invoices",
+    "bill",
+    "bills",
+    "show",
+    "me",
+    "all",
+    "last",
+    "this",
+    "month",
+    "year",
+    "quarter",
+    "week",
+    "vendor",
+    "vendors",
+    "category",
+    "categories",
+    "gst",
+    "tax",
+    "itc",
+    "credit",
+    "input",
+    "available",
+    "and",
+    "by",
+    "between",
+    "during",
+    "since",
+    "over",
+    "top",
+    "biggest",
+    "largest",
 }
 
 
@@ -76,8 +146,7 @@ class Answer:
             "answer": self.answer,
             "rows": self.rows,
             "filters": {
-                k: (v.isoformat() if isinstance(v, date) else v)
-                for k, v in self.filters.items()
+                k: (v.isoformat() if isinstance(v, date) else v) for k, v in self.filters.items()
             },
             "suggestions": list(self.suggestions),
         }
@@ -287,13 +356,19 @@ def answer(question: str, session, today: date | None = None) -> Answer:
         if pending:
             count = repo.count_documents(session, status=str(Status.NEEDS_REVIEW))
             return Answer(
-                question=question, understood=True, metric="count", filters=filters,
+                question=question,
+                understood=True,
+                metric="count",
+                filters=filters,
                 answer=f"{count} document(s) are waiting for review.",
                 rows=[{"key": "NEEDS_REVIEW", "invoices": count}],
             )
         figures = repo.totals(session, date_from, date_to, vendor, category)
         return Answer(
-            question=question, understood=True, metric="count", filters=filters,
+            question=question,
+            understood=True,
+            metric="count",
+            filters=filters,
             answer=f"{figures['invoices']} invoice(s){where}{when}.",
             rows=[{"key": period, **_as_floats(figures)}],
         )
@@ -303,12 +378,18 @@ def answer(question: str, session, today: date | None = None) -> Answer:
         rows = repo.spend_by(session, group_by=group, date_from=date_from, date_to=date_to)[:10]
         if not rows:
             return Answer(
-                question=question, understood=True, metric=metric, filters=filters,
+                question=question,
+                understood=True,
+                metric=metric,
+                filters=filters,
                 answer=f"No accepted invoices{when}.",
             )
         top = rows[0]
         return Answer(
-            question=question, understood=True, metric=metric, filters=filters,
+            question=question,
+            understood=True,
+            metric=metric,
+            filters=filters,
             answer=(
                 f"Top {group}{when}: {top['key']} at {_money(top['total'])} "
                 f"across {top['invoices']} invoice(s)."
@@ -319,7 +400,10 @@ def answer(question: str, session, today: date | None = None) -> Answer:
     figures = repo.totals(session, date_from, date_to, vendor, category)
     if figures["invoices"] == 0:
         return Answer(
-            question=question, understood=True, metric=metric, filters=filters,
+            question=question,
+            understood=True,
+            metric=metric,
+            filters=filters,
             answer=f"No accepted invoices found{where}{when}.",
         )
 
@@ -342,8 +426,12 @@ def answer(question: str, session, today: date | None = None) -> Answer:
         )
 
     return Answer(
-        question=question, understood=True, metric=metric, filters=filters,
-        answer=text, rows=[{"key": period, **_as_floats(figures)}],
+        question=question,
+        understood=True,
+        metric=metric,
+        filters=filters,
+        answer=text,
+        rows=[{"key": period, **_as_floats(figures)}],
     )
 
 

@@ -63,8 +63,9 @@ def test_description_only_row_continues_the_one_above():
 
 
 def test_rows_on_different_pages_are_never_merged():
-    first = group_entities([word("A4 Paper", 40, 100), word("2500.00", 480, 100)],
-                           ["B-ITEM_DESC", "B-ITEM_AMOUNT"])
+    first = group_entities(
+        [word("A4 Paper", 40, 100), word("2500.00", 480, 100)], ["B-ITEM_DESC", "B-ITEM_AMOUNT"]
+    )
     second_tokens = [word("Stapler", 40, 100), word("300.00", 480, 100)]
     for token in second_tokens:
         token.page = 1
@@ -81,10 +82,16 @@ def test_empty_input():
 
 def test_table_columns_come_from_the_header_row():
     header = [
-        word("Description", 40, 200), word("HSN", 250, 200),
-        word("Qty", 310, 200), word("Amount", 480, 200),
+        word("Description", 40, 200),
+        word("HSN", 250, 200),
+        word("Qty", 310, 200),
+        word("Amount", 480, 200),
     ]
-    body = [word("A4 Paper Ream 75 GSM", 40, 230), word("4802", 250, 230), word("2500.00", 480, 230)]
+    body = [
+        word("A4 Paper Ream 75 GSM", 40, 230),
+        word("4802", 250, 230),
+        word("2500.00", 480, 230),
+    ]
 
     columns = table_columns(header + body)
     assert columns[:2] == [40, 250]

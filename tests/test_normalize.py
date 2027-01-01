@@ -19,19 +19,19 @@ from invoiceiq.postprocess.normalize import (
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
-        ("1,23,456.50", "123456.50"),   # Indian digit grouping
-        ("123,456.50", "123456.50"),    # Western grouping
+        ("1,23,456.50", "123456.50"),  # Indian digit grouping
+        ("123,456.50", "123456.50"),  # Western grouping
         ("₹ 3,304.00", "3304.00"),
         ("Rs.3304/-", "3304.00"),
         ("Rs 3304", "3304.00"),
         ("INR 3,304.00", "3304.00"),
         ("3304", "3304.00"),
-        ("3304,00", "3304.00"),          # comma as the decimal mark
-        ("3.304.00", "3304.00"),         # dot used for thousands
-        ("(250.00)", "-250.00"),         # bracketed negative
+        ("3304,00", "3304.00"),  # comma as the decimal mark
+        ("3.304.00", "3304.00"),  # dot used for thousands
+        ("(250.00)", "-250.00"),  # bracketed negative
         ("-250.00", "-250.00"),
         ("2,500.00 Cr", "2500.00"),
-        ("12O0.00", "1200.00"),          # OCR read 0 as the letter O
+        ("12O0.00", "1200.00"),  # OCR read 0 as the letter O
         ("0.00", "0.00"),
     ],
 )
@@ -54,7 +54,7 @@ def test_money_is_exact():
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
-        ("03/04/2026", date(2026, 4, 3)),     # day-first: 3 April, not 4 March
+        ("03/04/2026", date(2026, 4, 3)),  # day-first: 3 April, not 4 March
         ("14-12-2026", date(2026, 12, 14)),
         ("14.12.2026", date(2026, 12, 14)),
         ("14-Dec-26", date(2026, 12, 14)),

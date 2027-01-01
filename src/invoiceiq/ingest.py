@@ -105,9 +105,7 @@ def _load_pdf(path: Path) -> list[Page]:
             for i in range(n):
                 plumber_page = pdf.pages[i]
                 image = pdf_render[i].render(scale=scale).to_pil().convert("RGB")
-                raw_words = plumber_page.extract_words(
-                    keep_blank_chars=False, use_text_flow=True
-                )
+                raw_words = plumber_page.extract_words(keep_blank_chars=False, use_text_flow=True)
                 has_text = len(raw_words) > settings.ingest.digital_text_min_words
                 page_scale = image.width / max(float(plumber_page.width), 1.0)
                 words = (

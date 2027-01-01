@@ -123,10 +123,26 @@ def save_result(session: Session, result: InvoiceResult) -> models.Document:
 
     normalized = result.normalized
     for attr in (
-        "vendor_name", "vendor_gstin", "vendor_address", "buyer_name", "buyer_gstin",
-        "invoice_number", "invoice_date", "due_date", "place_of_supply", "subtotal",
-        "discount", "cgst", "sgst", "igst", "cess", "round_off", "total",
-        "amount_in_words", "currency", "category",
+        "vendor_name",
+        "vendor_gstin",
+        "vendor_address",
+        "buyer_name",
+        "buyer_gstin",
+        "invoice_number",
+        "invoice_date",
+        "due_date",
+        "place_of_supply",
+        "subtotal",
+        "discount",
+        "cgst",
+        "sgst",
+        "igst",
+        "cess",
+        "round_off",
+        "total",
+        "amount_in_words",
+        "currency",
+        "category",
     ):
         setattr(invoice, attr, getattr(normalized, attr))
     invoice.raw_extraction = result.extraction.model_dump(mode="json")
@@ -321,10 +337,25 @@ def to_result(document: models.Document) -> InvoiceResult:
         **{
             attr: getattr(invoice, attr, None)
             for attr in (
-                "vendor_name", "vendor_gstin", "vendor_address", "buyer_name", "buyer_gstin",
-                "invoice_number", "invoice_date", "due_date", "place_of_supply", "subtotal",
-                "discount", "cgst", "sgst", "igst", "cess", "round_off", "total",
-                "amount_in_words", "category",
+                "vendor_name",
+                "vendor_gstin",
+                "vendor_address",
+                "buyer_name",
+                "buyer_gstin",
+                "invoice_number",
+                "invoice_date",
+                "due_date",
+                "place_of_supply",
+                "subtotal",
+                "discount",
+                "cgst",
+                "sgst",
+                "igst",
+                "cess",
+                "round_off",
+                "total",
+                "amount_in_words",
+                "category",
             )
         }
         if invoice is not None
@@ -399,7 +430,9 @@ def reportable_results(
 
 
 def spend_by(
-    session: Session, group_by: str = "vendor", date_from: date | None = None,
+    session: Session,
+    group_by: str = "vendor",
+    date_from: date | None = None,
     date_to: date | None = None,
 ) -> list[dict[str, Any]]:
     """Spend grouped by vendor, month or category."""
@@ -466,9 +499,15 @@ def gst_summary(session: Session, month: str | None = None) -> list[dict[str, An
         bucket = buckets.setdefault(
             key,
             {
-                "month": key, "invoices": 0, "taxable": Decimal("0"), "cgst": Decimal("0"),
-                "sgst": Decimal("0"), "igst": Decimal("0"), "cess": Decimal("0"),
-                "total": Decimal("0"), "itc_available": Decimal("0"),
+                "month": key,
+                "invoices": 0,
+                "taxable": Decimal("0"),
+                "cgst": Decimal("0"),
+                "sgst": Decimal("0"),
+                "igst": Decimal("0"),
+                "cess": Decimal("0"),
+                "total": Decimal("0"),
+                "itc_available": Decimal("0"),
             },
         )
         bucket["invoices"] += 1
@@ -478,9 +517,7 @@ def gst_summary(session: Session, month: str | None = None) -> list[dict[str, An
                 bucket[field if field != "total" else "total"] += value
         if invoice.subtotal is not None:
             bucket["taxable"] += invoice.subtotal
-        bucket["itc_available"] = (
-            bucket["cgst"] + bucket["sgst"] + bucket["igst"] + bucket["cess"]
-        )
+        bucket["itc_available"] = bucket["cgst"] + bucket["sgst"] + bucket["igst"] + bucket["cess"]
 
     return [buckets[k] for k in sorted(buckets)]
 

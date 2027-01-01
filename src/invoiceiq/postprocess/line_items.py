@@ -25,9 +25,7 @@ _ITEM_FIELD_BY_LABEL: dict[str, str] = {}
 def _item_field_map() -> dict[str, str]:
     global _ITEM_FIELD_BY_LABEL
     if not _ITEM_FIELD_BY_LABEL:
-        _ITEM_FIELD_BY_LABEL = {
-            spec["label"]: spec["name"] for spec in get_labels().item_fields
-        }
+        _ITEM_FIELD_BY_LABEL = {spec["label"]: spec["name"] for spec in get_labels().item_fields}
     return _ITEM_FIELD_BY_LABEL
 
 
@@ -143,8 +141,19 @@ def extract_line_items(entities: list[Entity], tolerance: float = 0.6) -> list[L
 
 
 HEADER_KEYWORDS: tuple[str, ...] = (
-    "description", "qty", "quantity", "hsn", "sac", "amount", "particulars",
-    "rate", "item", "unit", "value", "price", "goods",
+    "description",
+    "qty",
+    "quantity",
+    "hsn",
+    "sac",
+    "amount",
+    "particulars",
+    "rate",
+    "item",
+    "unit",
+    "value",
+    "price",
+    "goods",
 )
 
 

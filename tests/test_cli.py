@@ -52,8 +52,12 @@ def test_ask_answers_from_the_database(cli_db, sample_pdf):
     result = process_document(sample_pdf, document_id="cli-doc")
     with session_scope() as session:
         repo.create_document(
-            session, document_id="cli-doc", filename="inv.pdf",
-            sha256="a" * 64, mime_type="application/pdf", size_bytes=1,
+            session,
+            document_id="cli-doc",
+            filename="inv.pdf",
+            sha256="a" * 64,
+            mime_type="application/pdf",
+            size_bytes=1,
         )
         repo.save_result(session, result)
         repo.set_status(session, "cli-doc", Status.APPROVED)

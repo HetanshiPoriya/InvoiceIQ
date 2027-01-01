@@ -150,7 +150,17 @@ def normalize_gstin(raw: str | None) -> str | None:
     if len(text) != 15:
         return text or None
 
-    to_digit = {"O": "0", "Q": "0", "D": "0", "I": "1", "L": "1", "S": "5", "B": "8", "Z": "2", "G": "6"}
+    to_digit = {
+        "O": "0",
+        "Q": "0",
+        "D": "0",
+        "I": "1",
+        "L": "1",
+        "S": "5",
+        "B": "8",
+        "Z": "2",
+        "G": "6",
+    }
     to_alpha = {"0": "O", "1": "I", "5": "S", "8": "B", "2": "Z", "6": "G"}
     digit_positions = {0, 1, 7, 8, 9, 10}
     alpha_positions = {2, 3, 4, 5, 6, 11}

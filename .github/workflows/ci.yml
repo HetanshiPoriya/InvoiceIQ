@@ -38,6 +38,9 @@ jobs:
       - name: Lint
         run: ruff check src tests synth training evaluation app scripts
 
+      - name: Format
+        run: ruff format --check src tests synth training evaluation app scripts
+
       - name: Test
         run: pytest -q
 

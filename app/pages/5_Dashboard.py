@@ -38,7 +38,11 @@ def chart(data, x: str, y: str, kind: str = "bar", title: str = ""):
         else:
             fig = figure(frame, x=x, y=y, title=title)
         fig.update_layout(margin={"t": 40, "b": 10, "l": 10, "r": 10}, height=340)
-        st.plotly_chart(fig, width="stretch")
+        # st.plotly_chart has no `width` parameter: passing one sends it
+        # through **kwargs to Plotly as a config option, which Streamlit warns
+        # about and which leaves the chart at Plotly's default size instead of
+        # filling its column.
+        st.plotly_chart(fig, use_container_width=True)
     except ImportError:
         import pandas as pd
 
@@ -95,13 +99,19 @@ with spend_left:
     monthly = api_get("/stats/spend", group_by="month")
     chart(
         [{"Month": r["key"], "Total": float(r["total"])} for r in monthly],
-        "Month", "Total", "line", "Spend by month",
+        "Month",
+        "Total",
+        "line",
+        "Spend by month",
     )
 with spend_right:
     vendors = api_get("/stats/spend", group_by="vendor")[:10]
     chart(
         [{"Vendor": r["key"], "Total": float(r["total"])} for r in vendors],
-        "Vendor", "Total", "bar", "Top vendors",
+        "Vendor",
+        "Total",
+        "bar",
+        "Top vendors",
     )
 
 # What was bought, not just who sold it - categories come from the HSN/SAC code
@@ -109,9 +119,11 @@ with spend_right:
 categories = api_get("/stats/spend", group_by="category")
 if categories:
     chart(
-        [{"Category": r["key"] or "Uncategorised", "Total": float(r["total"])}
-         for r in categories],
-        "Category", "Total", "bar", "Spend by category",
+        [{"Category": r["key"] or "Uncategorised", "Total": float(r["total"])} for r in categories],
+        "Category",
+        "Total",
+        "bar",
+        "Spend by category",
     )
 
 st.subheader("GST / input tax credit")
@@ -122,7 +134,7 @@ if gst:
         "ITC available",
         money(total_itc),
         help="GST paid to suppliers on valid invoices, set off against output "
-             "liability. Invoices with validation errors are excluded.",
+        "liability. Invoices with validation errors are excluded.",
     )
     st.dataframe(
         [
@@ -143,7 +155,10 @@ if gst:
     )
     chart(
         [{"Month": r["month"], "ITC": float(r["itc_available"])} for r in gst],
-        "Month", "ITC", "bar", "ITC by month",
+        "Month",
+        "ITC",
+        "bar",
+        "ITC by month",
     )
 else:
     st.caption("No approved invoices yet.")
@@ -153,7 +168,10 @@ issues = api_get("/stats/issues")
 if issues:
     chart(
         [{"Rule": r["rule"], "Count": r["count"]} for r in issues[:12]],
-        "Rule", "Count", "bar", "Most frequent validation issues",
+        "Rule",
+        "Count",
+        "bar",
+        "Most frequent validation issues",
     )
     st.dataframe(issues, width="stretch", hide_index=True)
 else:

@@ -23,7 +23,9 @@ from invoiceiq.postprocess.normalize import GSTIN_PATTERN, parse_amount
 from invoiceiq.schema import ExtractedField, InvoiceExtraction, LineItem, Source, union_box
 
 GSTIN_RE = re.compile(r"\b\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b")
-GSTIN_LOOSE_RE = re.compile(r"\b[0-9O]{2}[A-Z]{5}[0-9OILSB]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b", re.IGNORECASE)
+GSTIN_LOOSE_RE = re.compile(
+    r"\b[0-9O]{2}[A-Z]{5}[0-9OILSB]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b", re.IGNORECASE
+)
 INVOICE_NO_RE = re.compile(
     # Longest alternative first, and \b on both sides, so "inv" cannot match
     # inside "Invoice" and capture the remainder of the word.
@@ -45,48 +47,95 @@ DATE_RE = re.compile(
 #: "(1,200.00)" or "1,200.00-" depending on the accounting package. Without
 #: these, the token is not recognised as an amount at all, the extractor looks
 #: further down the page, and picks up the next row's figure instead.
-AMOUNT_TOKEN_RE = re.compile(
-    r"^\(?-?[\u20b9]?-?[\d,]+(?:\.\d{1,2})?-?\)?$"
-)
+AMOUNT_TOKEN_RE = re.compile(r"^\(?-?[\u20b9]?-?[\d,]+(?:\.\d{1,2})?-?\)?$")
 HSN_RE = re.compile(r"^\d{4,8}$")
 PERCENT_RE = re.compile(r"^(\d{1,2}(?:\.\d{1,2})?)\s*%?$")
 
 # Anchor keywords per money field, most specific first. "Total" is matched last
 # on purpose: "Sub Total" and "Total Tax" contain it.
 AMOUNT_ANCHORS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("subtotal", ("sub total", "subtotal", "sub-total", "taxable value", "taxable amount", "gross amount")),
+    (
+        "subtotal",
+        ("sub total", "subtotal", "sub-total", "taxable value", "taxable amount", "gross amount"),
+    ),
     ("discount", ("discount", "less discount")),
     ("cgst", ("cgst", "central gst", "c.gst")),
     ("sgst", ("sgst", "state gst", "s.gst", "utgst")),
     ("igst", ("igst", "integrated gst", "i.gst")),
     ("cess", ("cess",)),
     ("round_off", ("round off", "rounding", "round-off", "roundoff")),
-    ("total", ("grand total", "total amount", "net amount", "amount payable", "invoice total", "total")),
+    (
+        "total",
+        ("grand total", "total amount", "net amount", "amount payable", "invoice total", "total"),
+    ),
 )
 STOP_LINE_KEYWORDS = ("sub total", "subtotal", "taxable", "total", "cgst", "sgst", "igst")
 #: Lines describing the *recipient* must never be mistaken for the supplier.
 BUYER_LINE_KEYWORDS = (
-    "bill to", "billed to", "ship to", "buyer", "consignee", "recipient",
-    "customer", "party", "place of supply", "sold to",
+    "bill to",
+    "billed to",
+    "ship to",
+    "buyer",
+    "consignee",
+    "recipient",
+    "customer",
+    "party",
+    "place of supply",
+    "sold to",
 )
 #: Labels introducing the recipient's name. Ordered longest-first so
 #: "billed to" is not matched as "bill to" with a stray "ed to" left behind.
 BUYER_NAME_LABELS = (
-    "billed to", "bill to", "consignee", "buyer", "sold to", "ship to",
-    "customer name", "customer",
+    "billed to",
+    "bill to",
+    "consignee",
+    "buyer",
+    "sold to",
+    "ship to",
+    "customer name",
+    "customer",
 )
 #: Labels that mark a return to the supplier's own details, ending a recipient
 #: address block.
 SELLER_LINE_KEYWORDS = (
-    "seller", "supplier", "vendor", "sold by", "from:", "our gstin",
-    "tax invoice", "bank details", "terms", "description", "hsn",
+    "seller",
+    "supplier",
+    "vendor",
+    "sold by",
+    "from:",
+    "our gstin",
+    "tax invoice",
+    "bank details",
+    "terms",
+    "description",
+    "hsn",
 )
 #: Tokens that begin invoice metadata. On many layouts the business name and
 #: "Invoice No: ..." sit on the same visual line, so the line is trimmed at the
 #: first of these rather than thrown away.
 META_TOKENS = frozenset(
-    {"invoice", "inv", "bill", "date", "dated", "gstin", "gst", "no", "no.", "no:",
-     "tax", "phone", "ph", "ph:", "mob", "mobile", "email", "tel", "tel:", "#"}
+    {
+        "invoice",
+        "inv",
+        "bill",
+        "date",
+        "dated",
+        "gstin",
+        "gst",
+        "no",
+        "no.",
+        "no:",
+        "tax",
+        "phone",
+        "ph",
+        "ph:",
+        "mob",
+        "mobile",
+        "email",
+        "tel",
+        "tel:",
+        "#",
+    }
 )
 WORDS_ANCHORS = ("amount in words", "rupees in words", "in words", "amount (in words)")
 
@@ -287,7 +336,9 @@ class RulesEngine(ExtractionEngine):
             )
         return None
 
-    def _extract_invoice_number(self, extraction: InvoiceExtraction, lines: list[list[Word]]) -> None:
+    def _extract_invoice_number(
+        self, extraction: InvoiceExtraction, lines: list[list[Word]]
+    ) -> None:
         for line in lines:
             text = line_text(line)
             match = INVOICE_NO_RE.search(text)
@@ -301,7 +352,11 @@ class RulesEngine(ExtractionEngine):
             if len(value) < 3 and not value.isdigit():
                 continue
             anchor = next(
-                (w for w in line if value.upper() in w.text.upper() or w.text.upper() in value.upper()),
+                (
+                    w
+                    for w in line
+                    if value.upper() in w.text.upper() or w.text.upper() in value.upper()
+                ),
                 None,
             )
             extraction.invoice_number = ExtractedField(
@@ -370,7 +425,8 @@ class RulesEngine(ExtractionEngine):
                     continue
                 # "Total" must not match inside "Sub Total" / "Total Tax".
                 if field_name == "total" and any(
-                    other in lowered for other in ("sub total", "subtotal", "total tax", "total gst")
+                    other in lowered
+                    for other in ("sub total", "subtotal", "total tax", "total gst")
                 ):
                     continue
 
@@ -397,9 +453,7 @@ class RulesEngine(ExtractionEngine):
         # there is far more often an HSN code or a quantity than a rupee total.
         if not extraction.total.present and lines:
             tail = lines[int(len(lines) * 0.6) :]
-            candidates = [
-                w for line in tail for w in _amount_words_on_line(line) if "." in w.text
-            ]
+            candidates = [w for line in tail for w in _amount_words_on_line(line) if "." in w.text]
             if candidates:
                 largest = max(candidates, key=lambda w: parse_amount(w.text) or 0)
                 extraction.total = _field([largest], self.WEAK_CONFIDENCE)
@@ -416,8 +470,18 @@ class RulesEngine(ExtractionEngine):
             return
         page_height = max(pages[0].height, 1)
         boilerplate = (
-            "tax invoice", "invoice", "bill of supply", "gstin", "original", "duplicate",
-            "triplicate", "recipient", "cash memo", "retail invoice", "estimate", "quotation",
+            "tax invoice",
+            "invoice",
+            "bill of supply",
+            "gstin",
+            "original",
+            "duplicate",
+            "triplicate",
+            "recipient",
+            "cash memo",
+            "retail invoice",
+            "estimate",
+            "quotation",
         )
         best: tuple[float, list[Word]] | None = None
         buyer_context = 0
@@ -469,9 +533,7 @@ class RulesEngine(ExtractionEngine):
         if best is not None:
             extraction.vendor_name = _field(best[1], self.ANCHOR_CONFIDENCE)
 
-    def _extract_buyer_name(
-        self, extraction: InvoiceExtraction, lines: list[list[Word]]
-    ) -> None:
+    def _extract_buyer_name(self, extraction: InvoiceExtraction, lines: list[list[Word]]) -> None:
         """The recipient's name, which follows the "Bill To:" label.
 
         Two shapes are common and both appear in the wild: the name on the same
@@ -515,9 +577,7 @@ class RulesEngine(ExtractionEngine):
         letters = sum(c.isalpha() for c in text)
         return letters >= len(text) * 0.6
 
-    def _extract_addresses(
-        self, extraction: InvoiceExtraction, lines: list[list[Word]]
-    ) -> None:
+    def _extract_addresses(self, extraction: InvoiceExtraction, lines: list[list[Word]]) -> None:
         """The supplier's address: the address block nearest the top.
 
         Addresses are recognised by shape rather than by a label, because most
@@ -624,19 +684,23 @@ class RulesEngine(ExtractionEngine):
                 description_words = [w for w in line if w.cx < description_limit]
             else:
                 column_words = [
-                    w for w in line
+                    w
+                    for w in line
                     if w is hsn or AMOUNT_TOKEN_RE.match(w.text) or PERCENT_RE.match(w.text)
                 ]
                 boundary = min((w.bbox[0] for w in column_words), default=None)
                 description_words = [
-                    w for w in line
+                    w
+                    for w in line
                     if (boundary is None or w.bbox[0] < boundary)
                     and not AMOUNT_TOKEN_RE.match(w.text)
                     and not HSN_RE.match(w.text)
                 ]
             if not description_words:
                 continue
-            rate = next((w for w in line if w.text.endswith("%") and PERCENT_RE.match(w.text)), None)
+            rate = next(
+                (w for w in line if w.text.endswith("%") and PERCENT_RE.match(w.text)), None
+            )
             numeric = [w for w in amounts if w is not hsn]
             amount = numeric[-1] if numeric else None
             unit_price = numeric[-2] if len(numeric) >= 2 else None
@@ -649,7 +713,9 @@ class RulesEngine(ExtractionEngine):
                     quantity=_field([quantity], self.WEAK_CONFIDENCE) if quantity else None,
                     unit_price=_field([unit_price], self.WEAK_CONFIDENCE) if unit_price else None,
                     tax_rate=_field([rate], self.ANCHOR_CONFIDENCE) if rate else None,
-                    amount=_field([amount], self.WEAK_CONFIDENCE) if amount else ExtractedField.empty(),
+                    amount=_field([amount], self.WEAK_CONFIDENCE)
+                    if amount
+                    else ExtractedField.empty(),
                 )
             )
 

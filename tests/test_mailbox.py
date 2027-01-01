@@ -74,7 +74,9 @@ def test_ingest_submits_an_invoice_and_marks_the_message_seen(api_client, sample
     from invoiceiq.db import session_scope
     from invoiceiq.storage import get_storage
 
-    mailbox = FakeMailbox([message_with([("invoice.pdf", pdf_bytes(sample_pdf), ("application", "pdf"))])])
+    mailbox = FakeMailbox(
+        [message_with([("invoice.pdf", pdf_bytes(sample_pdf), ("application", "pdf"))])]
+    )
     with session_scope() as session:
         report = ingest_mailbox(mailbox, session, get_storage())
 
@@ -92,10 +94,14 @@ def test_the_same_invoice_twice_is_deduplicated(api_client, sample_pdf):
     from invoiceiq.storage import get_storage
 
     data = pdf_bytes(sample_pdf)
-    mailbox = FakeMailbox([
-        message_with([("invoice.pdf", data, ("application", "pdf"))], subject="Invoice"),
-        message_with([("invoice-copy.pdf", data, ("application", "pdf"))], subject="Fwd Invoice"),
-    ])
+    mailbox = FakeMailbox(
+        [
+            message_with([("invoice.pdf", data, ("application", "pdf"))], subject="Invoice"),
+            message_with(
+                [("invoice-copy.pdf", data, ("application", "pdf"))], subject="Fwd Invoice"
+            ),
+        ]
+    )
     with session_scope() as session:
         report = ingest_mailbox(mailbox, session, get_storage())
 
@@ -110,12 +116,16 @@ def test_non_documents_are_rejected_not_crashed_on(api_client, sample_pdf):
     from invoiceiq.db import session_scope
     from invoiceiq.storage import get_storage
 
-    mailbox = FakeMailbox([
-        message_with([
-            ("signature.txt", b"-- \nRegards, Accounts", ("text", "plain")),
-            ("invoice.pdf", pdf_bytes(sample_pdf), ("application", "pdf")),
-        ])
-    ])
+    mailbox = FakeMailbox(
+        [
+            message_with(
+                [
+                    ("signature.txt", b"-- \nRegards, Accounts", ("text", "plain")),
+                    ("invoice.pdf", pdf_bytes(sample_pdf), ("application", "pdf")),
+                ]
+            )
+        ]
+    )
     with session_scope() as session:
         report = ingest_mailbox(mailbox, session, get_storage())
 
@@ -128,9 +138,9 @@ def test_a_mislabelled_pdf_is_still_accepted(api_client, sample_pdf):
     from invoiceiq.db import session_scope
     from invoiceiq.storage import get_storage
 
-    mailbox = FakeMailbox([
-        message_with([("invoice.dat", pdf_bytes(sample_pdf), ("application", "octet-stream"))])
-    ])
+    mailbox = FakeMailbox(
+        [message_with([("invoice.dat", pdf_bytes(sample_pdf), ("application", "octet-stream"))])]
+    )
     with session_scope() as session:
         report = ingest_mailbox(mailbox, session, get_storage())
 
@@ -142,9 +152,9 @@ def test_an_executable_named_like_an_invoice_is_rejected(api_client):
     from invoiceiq.db import session_scope
     from invoiceiq.storage import get_storage
 
-    mailbox = FakeMailbox([
-        message_with([("invoice.pdf", b"MZ\x90\x00" + b"\x00" * 200, ("application", "pdf"))])
-    ])
+    mailbox = FakeMailbox(
+        [message_with([("invoice.pdf", b"MZ\x90\x00" + b"\x00" * 200, ("application", "pdf"))])]
+    )
     with session_scope() as session:
         report = ingest_mailbox(mailbox, session, get_storage())
 
@@ -200,9 +210,7 @@ def test_attachment_filename_never_reaches_the_filesystem(api_client, sample_pdf
     from invoiceiq.storage import get_storage
 
     nasty = "../../../../etc/passwd.pdf"
-    mailbox = FakeMailbox([
-        message_with([(nasty, pdf_bytes(sample_pdf), ("application", "pdf"))])
-    ])
+    mailbox = FakeMailbox([message_with([(nasty, pdf_bytes(sample_pdf), ("application", "pdf"))])])
     store = get_storage()
     with session_scope() as session:
         report = ingest_mailbox(mailbox, session, store)

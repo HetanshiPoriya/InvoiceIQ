@@ -168,9 +168,7 @@ class VlmEngine(ExtractionEngine):
             if key in known and value not in (None, "", "null"):
                 extraction.set_field(
                     key,
-                    ExtractedField(
-                        value=str(value), confidence=self.confidence, source=Source.VLM
-                    ),
+                    ExtractedField(value=str(value), confidence=self.confidence, source=Source.VLM),
                 )
 
         for raw in parsed.get("line_items") or []:

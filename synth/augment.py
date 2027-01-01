@@ -24,9 +24,7 @@ def build_pipeline(preset: str = "photo", seed: int | None = None):
     try:
         import albumentations as A
     except ImportError as exc:  # pragma: no cover - optional extra
-        raise ImportError(
-            "Augmentation needs the 'cv' extra: pip install 'invoiceiq[cv]'"
-        ) from exc
+        raise ImportError("Augmentation needs the 'cv' extra: pip install 'invoiceiq[cv]'") from exc
 
     common = {
         "bbox_params": A.BboxParams(
@@ -57,8 +55,9 @@ def build_pipeline(preset: str = "photo", seed: int | None = None):
         return A.Compose(
             [
                 A.Rotate(limit=3, border_mode=0, fill=(255, 255, 255), p=0.6),
-                A.RandomBrightnessContrast(brightness_limit=(-0.1, 0.35),
-                                           contrast_limit=(-0.45, -0.1), p=0.9),
+                A.RandomBrightnessContrast(
+                    brightness_limit=(-0.1, 0.35), contrast_limit=(-0.45, -0.1), p=0.9
+                ),
                 A.MotionBlur(blur_limit=(3, 9), p=0.6),
                 A.GaussNoise(std_range=(0.012, 0.028), p=0.5),
                 A.ImageCompression(quality_range=(40, 75), p=0.7),
@@ -73,8 +72,9 @@ def build_pipeline(preset: str = "photo", seed: int | None = None):
             A.Perspective(scale=(0.02, 0.06), keep_size=True, fill=(255, 255, 255), p=0.7),
             A.Rotate(limit=5, border_mode=0, fill=(255, 255, 255), p=0.8),
             A.RandomBrightnessContrast(0.25, 0.25, p=0.8),
-            A.RandomShadow(shadow_roi=(0, 0, 1, 1), num_shadows_limit=(1, 2),
-                           shadow_dimension=5, p=0.5),
+            A.RandomShadow(
+                shadow_roi=(0, 0, 1, 1), num_shadows_limit=(1, 2), shadow_dimension=5, p=0.5
+            ),
             A.OneOf([A.MotionBlur(blur_limit=7), A.GaussianBlur(blur_limit=(3, 7))], p=0.6),
             A.GaussNoise(std_range=(0.012, 0.030), p=0.5),
             A.ImageCompression(quality_range=(45, 90), p=0.8),

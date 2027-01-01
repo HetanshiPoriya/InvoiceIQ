@@ -15,6 +15,7 @@ the image size before reducing the data if it will not fit.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -25,6 +26,25 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 from invoiceiq.config import get_labels  # noqa: E402
 
 BASE_MODEL = "naver-clova-ix/donut-base-finetuned-cord-v2"
+
+
+def report_to(no_mlflow: bool) -> list[str]:
+    """Log to MLflow only when it is actually installed.
+
+    ``report_to=["mlflow"]`` makes Transformers construct ``MLflowCallback``,
+    which raises ``RuntimeError`` if the package is missing - so a training run
+    died at setup on a machine without the ``ml`` extra's optional tracker,
+    after the model and dataset had already been built. Detect it instead.
+    """
+    if no_mlflow:
+        return []
+    if importlib.util.find_spec("mlflow") is None:
+        print(
+            "mlflow is not installed; training without experiment tracking "
+            "(pip install mlflow, or pass --no-mlflow to silence this)."
+        )
+        return []
+    return ["mlflow"]
 
 
 def load_examples(path: Path) -> list[dict]:
@@ -157,7 +177,7 @@ def main() -> int:
         logging_steps=25,
         seed=args.seed,
         predict_with_generate=False,
-        report_to=[] if args.no_mlflow else ["mlflow"],
+        report_to=report_to(args.no_mlflow),
     )
 
     trainer = Seq2SeqTrainer(
@@ -170,12 +190,16 @@ def main() -> int:
 
     trainer.train()
     metrics = trainer.evaluate()
-    print(json.dumps({k: round(v, 4) for k, v in metrics.items() if isinstance(v, float)}, indent=2))
+    print(
+        json.dumps({k: round(v, 4) for k, v in metrics.items() if isinstance(v, float)}, indent=2)
+    )
 
     args.out.mkdir(parents=True, exist_ok=True)
     trainer.save_model(str(args.out))
     processor.save_pretrained(str(args.out))
-    (args.out / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str), encoding="utf-8")
+    (args.out / "metrics.json").write_text(
+        json.dumps(metrics, indent=2, default=str), encoding="utf-8"
+    )
     (args.out / "MODEL_CARD.md").write_text(
         f"""# Donut - InvoiceIQ
 
@@ -184,7 +208,7 @@ an invoice image (OCR-free).
 
 - training examples: {len(train_rows)} (validation {len(val_rows)}, split by vendor)
 - epochs: {args.epochs}, lr: {args.lr}, image: {args.image_height}x{args.image_width}
-- validation loss: {metrics.get('eval_loss', 0):.4f}
+- validation loss: {metrics.get("eval_loss", 0):.4f}
 
 ## Licence
 

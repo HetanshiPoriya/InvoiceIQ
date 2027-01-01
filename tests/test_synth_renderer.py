@@ -32,10 +32,24 @@ RECORD = {
     "due_date_display": "13-01-2027",
     "place_of_supply": "Maharashtra (27)",
     "line_items": [
-        {"description": "A4 Paper Ream 75 GSM", "hsn_sac": "4802", "unit": "Rm",
-         "quantity": "10", "unit_price": "250.00", "tax_rate": "18", "amount": "2500.00"},
-        {"description": "Stapler Heavy Duty", "hsn_sac": "8305", "unit": "Pcs",
-         "quantity": "2", "unit_price": "150.00", "tax_rate": "18", "amount": "300.00"},
+        {
+            "description": "A4 Paper Ream 75 GSM",
+            "hsn_sac": "4802",
+            "unit": "Rm",
+            "quantity": "10",
+            "unit_price": "250.00",
+            "tax_rate": "18",
+            "amount": "2500.00",
+        },
+        {
+            "description": "Stapler Heavy Duty",
+            "hsn_sac": "8305",
+            "unit": "Pcs",
+            "quantity": "2",
+            "unit_price": "150.00",
+            "tax_rate": "18",
+            "amount": "300.00",
+        },
     ],
     "subtotal": "2800.00",
     "cgst": "252.00",
@@ -87,7 +101,9 @@ def test_layouts_really_do_differ(tmp_path):
     """A vendor-grouped split is only meaningful if the templates differ; four
     copies of one layout would make the split decorative."""
     geometries = {
-        layout: tuple(sorted((round(x), round(y)) for x, y, _, _, _ in invoice_lines(RECORD, layout)))
+        layout: tuple(
+            sorted((round(x), round(y)) for x, y, _, _, _ in invoice_lines(RECORD, layout))
+        )
         for layout in LAYOUTS
     }
     assert len(set(geometries.values())) == len(LAYOUTS)

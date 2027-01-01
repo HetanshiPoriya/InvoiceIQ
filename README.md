@@ -94,6 +94,14 @@ Or the whole async stack in one command:
 docker compose up --build
 ```
 
+That image carries the light extras, which read digital PDFs. Scans need
+PaddleOCR, which adds gigabytes, so it is opt-in:
+
+```bash
+docker compose build --build-arg EXTRAS=pdf,cv,worker,db,app,synth,ocr
+INVOICEIQ_OCR_ENGINE=paddle docker compose up
+```
+
 Straight from the command line:
 
 ```bash
@@ -236,7 +244,7 @@ GPU, no weights, no network, reproducible from a clean checkout:
 
 | Engine | Header field F1 | Line-item F1 | Doc exact match | Validation pass | Median latency/page |
 |---|---|---|---|---|---|
-| Rules baseline | 1.000 | 1.000 | 100.0% | 100.0% | 138 ms |
+| Rules baseline | 1.000 | 1.000 | 100.0% | 100.0% | ~50 ms |
 
 **Read that as a sanity check, not a result.** The generator and the extractor
 were written in the same repository against the same idea of an invoice, so a
@@ -281,7 +289,7 @@ score after each stage; the ablation is more interesting than the final number.
 make test
 ```
 
-394 tests, no network, no GPU, no model weights required. They cover GSTIN
+406 tests, no network, no GPU, no model weights required. They cover GSTIN
 checksums and repair, amount and date parsing (Indian grouping, currency noise,
 O/0 confusion, day-first dates), lakh/crore amount-in-words in both directions,
 every GST rule, the correction solver, BIO decoding including the malformed
@@ -293,11 +301,19 @@ ingestion against an in-memory mailbox (including that a `../../etc/passwd.pdf`
 attachment cannot escape the storage directory), all four synthetic layouts
 end to end, BIO label derivation (including that every field really is
 locatable in the text layer), Donut target sequences, the augmentation presets
-(including that rotation fills margins white rather than black), and the
-synthetic generator's own consistency.
+(including that rotation fills margins white rather than black), every
+Streamlit page executed through `AppTest`, and the synthetic generator's own
+consistency.
 
 Fixture PDFs are built by a ~60-line standard-library PDF writer, so the suite
 needs no WeasyPrint, no GTK and no sample files.
+
+Line-item matching has two backends - SciPy's Hungarian assignment, and a
+greedy fallback for the light install. CI has no SciPy and a development
+machine with the `ml` extra does, so each environment would otherwise exercise
+only one of them; a parametrised test runs both and asserts they pair rows
+identically, because otherwise the same engine would score differently on a
+laptop and in CI.
 
 ## Privacy, licences and limits
 

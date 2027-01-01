@@ -67,10 +67,11 @@ def test_a_printed_date_is_tagged_from_a_canonical_ground_truth():
     "18-Jan-2025", so invoice_date was unlocatable in 40 of 40 documents and
     every training example carried no date label at all."""
     words = words_from(["Date:", "18-Jan-2025"])
-    tags = tag_words(words, {"invoice_date": [2025, 1, 18],
-                             "invoice_date_display": "18-Jan-2025"})
+    tags = tag_words(words, {"invoice_date": [2025, 1, 18], "invoice_date_display": "18-Jan-2025"})
     assert "B-INVOICE_DATE" in tags
-    assert tags[words.index(next(w for w in words if w.text == "18-Jan-2025"))].endswith("INVOICE_DATE")
+    assert tags[words.index(next(w for w in words if w.text == "18-Jan-2025"))].endswith(
+        "INVOICE_DATE"
+    )
 
 
 def test_a_multiword_value_claims_consecutive_words_as_b_then_i():
@@ -80,12 +81,15 @@ def test_a_multiword_value_claims_consecutive_words_as_b_then_i():
 
 
 def test_a_longer_field_claims_its_words_before_a_shorter_one():
-    """"Traders" must not be stolen from the vendor name by another field."""
+    """ "Traders" must not be stolen from the vendor name by another field."""
     words = words_from(["Shree", "Ganesh", "Traders", "27AAPFU0939F1ZV"])
-    tags = tag_words(words, {
-        "vendor_name": "Shree Ganesh Traders",
-        "vendor_gstin": "27AAPFU0939F1ZV",
-    })
+    tags = tag_words(
+        words,
+        {
+            "vendor_name": "Shree Ganesh Traders",
+            "vendor_gstin": "27AAPFU0939F1ZV",
+        },
+    )
     assert tags[:3] == ["B-VENDOR_NAME", "I-VENDOR_NAME", "I-VENDOR_NAME"]
     assert tags[3] == "B-VENDOR_GSTIN"
 
@@ -131,12 +135,14 @@ class TestDonutTargets:
     def test_sequence_contains_an_iso_date_and_balanced_tags(self):
         from invoiceiq.engines.donut import DonutEngine
 
-        sequence = DonutEngine.to_sequence({
-            "vendor_name": "Shree Ganesh Traders",
-            "invoice_date": [2026, 12, 14],
-            "total": "3304.00",
-            "line_items": [{"description": "A4 Paper", "amount": "2500.00"}],
-        })
+        sequence = DonutEngine.to_sequence(
+            {
+                "vendor_name": "Shree Ganesh Traders",
+                "invoice_date": [2026, 12, 14],
+                "total": "3304.00",
+                "line_items": [{"description": "A4 Paper", "amount": "2500.00"}],
+            }
+        )
 
         assert "<s_invoice_date>2026-12-14</s_invoice_date>" in sequence
         assert "[2026" not in sequence
@@ -169,8 +175,11 @@ def test_end_to_end_dataset_preparation(tmp_path):
     out = tmp_path / "prepared"
     assert prepare(corpus, out, limit=4) == 4
 
-    rows = [json.loads(line) for line in (out / "dataset.jsonl").read_text(
-        encoding="utf-8").splitlines() if line]
+    rows = [
+        json.loads(line)
+        for line in (out / "dataset.jsonl").read_text(encoding="utf-8").splitlines()
+        if line
+    ]
     assert len(rows) == 4
 
     for row in rows:

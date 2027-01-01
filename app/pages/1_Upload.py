@@ -80,7 +80,5 @@ if files and st.button(f"Process {len(files)} file(s)", type="primary"):
             }
         )
     rows.dataframe(table, width="stretch", hide_index=True)
-    st.markdown(
-        " ".join(status_badge(row["Status"]) for row in table), unsafe_allow_html=True
-    )
+    st.markdown(" ".join(status_badge(row["Status"]) for row in table), unsafe_allow_html=True)
     st.info("Open **Inbox** to review anything flagged.")

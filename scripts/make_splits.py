@@ -70,8 +70,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=Path("data"))
     parser.add_argument("--out", type=Path, default=Path("data/splits"))
-    parser.add_argument("--test-ratio", type=float, default=0.40,
-                        help="real invoices: keep a large test set, it is the only honest signal")
+    parser.add_argument(
+        "--test-ratio",
+        type=float,
+        default=0.40,
+        help="real invoices: keep a large test set, it is the only honest signal",
+    )
     parser.add_argument("--val-ratio", type=float, default=0.10)
     parser.add_argument("--seed", type=int, default=7)
     args = parser.parse_args()

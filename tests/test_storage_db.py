@@ -82,9 +82,7 @@ def test_review_records_each_correction_as_training_data(isolated_env):
     init_db()
     with session_scope() as session:
         document = repo.create_document(session, filename="a.pdf", sha256="d" * 64)
-        session.add(
-            repo.models.Invoice(document_id=document.id, vendor_name="Shre Ganesh Traders")
-        )
+        session.add(repo.models.Invoice(document_id=document.id, vendor_name="Shre Ganesh Traders"))
         document_id = document.id
 
     with session_scope() as session:
@@ -149,8 +147,12 @@ def test_automatic_corrections_survive_the_round_trip(isolated_env, broken_pdf):
 
     with session_scope() as session:
         repo.create_document(
-            session, document_id="doc-corrections", filename="broken.pdf",
-            sha256="f" * 64, mime_type="application/pdf", size_bytes=1,
+            session,
+            document_id="doc-corrections",
+            filename="broken.pdf",
+            sha256="f" * 64,
+            mime_type="application/pdf",
+            size_bytes=1,
         )
         repo.save_result(session, result)
 

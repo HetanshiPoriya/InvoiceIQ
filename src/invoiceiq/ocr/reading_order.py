@@ -68,7 +68,12 @@ def split_line_into_words(text: str, bbox: list[int], conf: float, page: int = 0
         end = x1 + round(span * cursor / total_chars)
         cursor += 1  # the space after this token
         words.append(
-            Word(text=token, bbox=[int(start), int(y1), int(max(end, start + 1)), int(y2)], conf=conf, page=page)
+            Word(
+                text=token,
+                bbox=[int(start), int(y1), int(max(end, start + 1)), int(y2)],
+                conf=conf,
+                page=page,
+            )
         )
     return words
 

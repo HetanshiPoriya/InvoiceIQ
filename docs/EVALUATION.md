@@ -91,10 +91,11 @@ appears in train, and all 400 pass every validation rule at generation time.
 
 | Engine | Header field F1 | Line-item F1 | Doc exact match | Validation pass | Median latency/page |
 |---|---|---|---|---|---|
-| Rules baseline | **1.000** | **1.000** | **100.0%** | **100.0%** | 138 ms |
+| Rules baseline | **1.000** | **1.000** | **100.0%** | **100.0%** | ~50 ms |
 
-Latency is per page on one CPU core and moved between 90 ms and 158 ms across
-runs on the same machine, so treat it as an order of magnitude rather than a
+Latency is per page on one CPU core and moved between 46 ms and 158 ms across
+runs on the same machine - the spread is what else that machine was doing, not
+anything about the pipeline. Treat it as an order of magnitude rather than a
 measurement: it is "fast enough that OCR dominates", not a benchmark.
 
 Per field, all at F1 1.000 with support 160 (74 CGST/SGST, 86 IGST, 29

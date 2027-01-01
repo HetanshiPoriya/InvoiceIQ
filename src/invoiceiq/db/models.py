@@ -31,7 +31,6 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
-    UniqueConstraint,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -120,9 +119,19 @@ class Invoice(Base):
     document: Mapped[Document] = relationship(back_populates="invoice")
 
     __table_args__ = (
-        # The same vendor cannot legitimately issue the same invoice number
-        # twice; this is the database-level half of duplicate detection.
-        UniqueConstraint("vendor_gstin", "invoice_number", name="uq_vendor_invoice_number"),
+        # Indexed, deliberately NOT unique. "A vendor cannot issue the same
+        # invoice number twice" is true of the world but false of this table: a
+        # re-scan of paper already on file is a second, legitimate *document*
+        # recording the same invoice, and the system's job is to flag it for a
+        # human, not to refuse it.
+        #
+        # As a UNIQUE constraint this made that impossible. run_pipeline
+        # detected the duplicate, attached a DUPLICATE_INVOICE error, set
+        # duplicate_of and forced review - and then crashed on INSERT, leaving
+        # the document stuck in PROCESSING and the reviewer with nothing to
+        # look at. Duplicate detection lives in the application layer, where it
+        # can explain itself; the index is here to keep that lookup fast.
+        Index("ix_invoices_vendor_invoice_number", "vendor_gstin", "invoice_number"),
     )
 
 

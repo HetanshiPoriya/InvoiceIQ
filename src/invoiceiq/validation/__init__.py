@@ -45,9 +45,7 @@ __all__ = [
 ]
 
 
-def validate(
-    invoice: NormalizedInvoice, config: GstConfig | None = None
-) -> list[ValidationIssue]:
+def validate(invoice: NormalizedInvoice, config: GstConfig | None = None) -> list[ValidationIssue]:
     """Run every rule. ERRORs block auto-approval; WARNINGs are advisory.
 
     Order is presentation order, roughly "is it there" -> "is it well-formed"

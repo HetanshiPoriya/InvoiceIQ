@@ -33,8 +33,18 @@ from invoiceiq.postprocess.normalize import (
 )
 
 MONEY_FIELDS = frozenset(
-    {"subtotal", "discount", "cgst", "sgst", "igst", "cess", "round_off", "total",
-     "unit_price", "amount"}
+    {
+        "subtotal",
+        "discount",
+        "cgst",
+        "sgst",
+        "igst",
+        "cess",
+        "round_off",
+        "total",
+        "unit_price",
+        "amount",
+    }
 )
 DATE_FIELDS = frozenset({"invoice_date", "due_date"})
 GSTIN_FIELDS = frozenset({"vendor_gstin", "buyer_gstin"})
@@ -176,9 +186,7 @@ def match_line_items(
 
         cost = np.array([[1 - similarity(p, g) for g in gold] for p in predicted])
         rows, columns = linear_sum_assignment(cost)
-        pairs = [
-            (int(r), int(c)) for r, c in zip(rows, columns, strict=True) if cost[r][c] < 0.75
-        ]
+        pairs = [(int(r), int(c)) for r, c in zip(rows, columns, strict=True) if cost[r][c] < 0.75]
     except ImportError:
         # Greedy fallback so evaluation still runs without SciPy.
         pairs = []
@@ -280,7 +288,11 @@ def evaluate(
         for predicted_index, gold_index in match_line_items(
             predicted.get("line_items") or [], gold.get("line_items") or []
         ):
-            predicted_item = (predicted.get("line_items") or [])[predicted_index] if predicted_index is not None else {}
+            predicted_item = (
+                (predicted.get("line_items") or [])[predicted_index]
+                if predicted_index is not None
+                else {}
+            )
             gold_item = (gold.get("line_items") or [])[gold_index] if gold_index is not None else {}
             for name in item_names:
                 score_field(
@@ -315,7 +327,10 @@ def comparison_table(results: dict[str, EvaluationResult]) -> str:
 
 
 def money_equal(a: Any, b: Any, tolerance: str = "0.01") -> bool:
-    pa, pb = parse_amount(str(a)) if a is not None else None, parse_amount(str(b)) if b is not None else None
+    pa, pb = (
+        parse_amount(str(a)) if a is not None else None,
+        parse_amount(str(b)) if b is not None else None,
+    )
     if pa is None or pb is None:
         return pa is pb
     return abs(pa - pb) <= Decimal(tolerance)

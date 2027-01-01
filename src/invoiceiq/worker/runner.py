@@ -124,8 +124,6 @@ def _apply_vendor_memory(session, result) -> None:
             return
 
         result.issues = validate(result.normalized)
-        result.overall_confidence, result.status = decide_status(
-            result.extraction, result.issues
-        )
+        result.overall_confidence, result.status = decide_status(result.extraction, result.issues)
     except Exception as exc:  # pragma: no cover - memory is an optimisation
         logger.debug("Vendor memory skipped for %s: %s", result.document_id, exc)

@@ -22,7 +22,7 @@ from typing import Any
 
 from invoiceiq.schema import InvoiceResult
 
-MONEY_FORMAT = '₹#,##0.00'
+MONEY_FORMAT = "₹#,##0.00"
 DATE_FORMAT = "DD-MM-YYYY"
 QTY_FORMAT = "#,##0.000"
 
@@ -145,7 +145,9 @@ def build_workbook(results: list[InvoiceResult]):
     return workbook
 
 
-def _build_gst_summary(workbook, results: list[InvoiceResult], Font, PatternFill, Alignment) -> None:
+def _build_gst_summary(
+    workbook, results: list[InvoiceResult], Font, PatternFill, Alignment
+) -> None:
     """Per-month taxable value, tax by head, and ITC available.
 
     ITC is the GST already paid to suppliers that the business can set off
@@ -156,7 +158,18 @@ def _build_gst_summary(workbook, results: list[InvoiceResult], Font, PatternFill
     """
     sheet = workbook.create_sheet("GST Summary")
     sheet.append(
-        ["Month", "Invoices", "Taxable Value", "CGST", "SGST", "IGST", "Cess", "Total", "ITC Available", "Excluded (errors)"]
+        [
+            "Month",
+            "Invoices",
+            "Taxable Value",
+            "CGST",
+            "SGST",
+            "IGST",
+            "Cess",
+            "Total",
+            "ITC Available",
+            "Excluded (errors)",
+        ]
     )
 
     buckets: dict[str, dict[str, Any]] = defaultdict(

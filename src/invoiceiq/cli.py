@@ -1,10 +1,10 @@
 """Command line interface.
 
-    invoiceiq process invoice.pdf --engine rules
-    invoiceiq compare invoice.pdf
-    invoiceiq validate-gstin 27AAPFU0939F1ZV
-    invoiceiq export --format xlsx --out invoices.xlsx
-    invoiceiq init-db
+invoiceiq process invoice.pdf --engine rules
+invoiceiq compare invoice.pdf
+invoiceiq validate-gstin 27AAPFU0939F1ZV
+invoiceiq export --format xlsx --out invoices.xlsx
+invoiceiq init-db
 """
 
 from __future__ import annotations
@@ -108,7 +108,9 @@ def compare(
     names = [n.strip() for n in engines.split(",") if n.strip()]
     outcomes = compare_engines(path, names)
 
-    typer.echo(f"\n{'engine':12} {'status':15} {'conf':>6} {'ms':>7} {'items':>6} {'issues':>7}  total")
+    typer.echo(
+        f"\n{'engine':12} {'status':15} {'conf':>6} {'ms':>7} {'items':>6} {'issues':>7}  total"
+    )
     typer.echo("-" * 78)
     for name in names:
         outcome = outcomes.get(name)
@@ -170,7 +172,9 @@ def export(
     if export_format == "xlsx":
         export_to_file(results, out)
     else:
-        body = {"csv": invoices_csv, "tally": tally_csv, "json": results_json}[export_format](results)
+        body = {"csv": invoices_csv, "tally": tally_csv, "json": results_json}[export_format](
+            results
+        )
         out.write_text(body, encoding="utf-8")
     typer.echo(f"Exported {len(results)} invoice(s) to {out}")
 

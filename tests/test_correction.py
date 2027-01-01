@@ -114,7 +114,9 @@ def test_correction_records_a_reason_for_every_change():
 
 def test_correction_never_makes_an_invoice_worse():
     """No combination that adds up means no change at all."""
-    extraction = build(subtotal="1234.56", total="9999.99", amount_in_words=None, cgst=None, sgst=None)
+    extraction = build(
+        subtotal="1234.56", total="9999.99", amount_in_words=None, cgst=None, sgst=None
+    )
     before = extraction.total.value
     _, corrections = apply_corrections(extraction, normalize(extraction))
 

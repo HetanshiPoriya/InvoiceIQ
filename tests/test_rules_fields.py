@@ -16,9 +16,9 @@ from invoiceiq.postprocess.normalize import parse_amount
 @pytest.mark.parametrize(
     ("token", "expected"),
     [
-        ("-0.40", True),      # round-off is very often negative
-        ("(1,200.00)", True), # accounting negative
-        ("1200.00-", True),   # trailing minus, as several Indian packages print
+        ("-0.40", True),  # round-off is very often negative
+        ("(1,200.00)", True),  # accounting negative
+        ("1200.00-", True),  # trailing minus, as several Indian packages print
         ("1,23,456.50", True),
         ("3304.00", True),
         ("18%", False),
@@ -72,8 +72,12 @@ def test_column_gap_trim_cuts_at_the_second_column():
     """Measured on rendered pages: gaps inside a phrase run 6-13px, gaps
     between columns run 365-548px."""
     words = [
-        _word("Krishna", 40, 110), _word("Kumar", 117, 180), _word("Marketing", 187, 280),
-        _word("Place", 828, 880), _word("of", 887, 900), _word("Supply:", 907, 980),
+        _word("Krishna", 40, 110),
+        _word("Kumar", 117, 180),
+        _word("Marketing", 187, 280),
+        _word("Place", 828, 880),
+        _word("of", 887, 900),
+        _word("Supply:", 907, 980),
     ]
     assert [w.text for w in _trim_at_column_gap(words)] == ["Krishna", "Kumar", "Marketing"]
 

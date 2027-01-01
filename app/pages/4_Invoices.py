@@ -45,9 +45,7 @@ total = sum(float(d["total"] or 0) for d in documents)
 metric_left, metric_mid, metric_right = st.columns(3)
 metric_left.metric("Invoices", len(documents))
 metric_mid.metric("Total value", money(total))
-metric_right.metric(
-    "Vendors", len({d["vendor_gstin"] for d in documents if d["vendor_gstin"]})
-)
+metric_right.metric("Vendors", len({d["vendor_gstin"] for d in documents if d["vendor_gstin"]}))
 
 st.dataframe(
     [
@@ -70,8 +68,12 @@ export_params = {k: v for k, v in params.items() if k.startswith("date_")}
 
 columns = st.columns(4)
 EXPORTS = (
-    ("Excel (.xlsx)", "xlsx", "invoiceiq_export.xlsx",
-     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    (
+        "Excel (.xlsx)",
+        "xlsx",
+        "invoiceiq_export.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ),
     ("Invoices CSV", "csv", "invoices.csv", "text/csv"),
     ("Line items CSV", "items_csv", "line_items.csv", "text/csv"),
     ("Tally CSV", "tally", "tally_purchases.csv", "text/csv"),

@@ -75,7 +75,7 @@ def test_tax_is_checked_against_the_subtotal_after_discount(good_invoice):
     wrong - a bug the synthetic generator's self-check caught.
     """
     invoice = good_invoice.model_copy(deep=True)
-    invoice.discount = Decimal("800.00")          # taxable value becomes 2000.00
+    invoice.discount = Decimal("800.00")  # taxable value becomes 2000.00
     invoice.cgst = invoice.sgst = Decimal("180.00")  # 18% of 2000 = 360, half each
     invoice.total = Decimal("2360.00")
     invoice.amount_in_words = number_to_words(Decimal("2360.00"))

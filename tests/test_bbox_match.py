@@ -12,14 +12,17 @@ from invoiceiq.schema import ExtractedField, InvoiceExtraction
 
 
 def words(*specs: tuple[str, int]) -> list[Word]:
-    return [
-        Word(text=text, bbox=[x, 100, x + 10 * len(text), 120], conf=1.0) for text, x in specs
-    ]
+    return [Word(text=text, bbox=[x, 100, x + 10 * len(text), 120], conf=1.0) for text, x in specs]
 
 
 PAGE_WORDS = words(
-    ("SHREE", 40), ("GANESH", 110), ("TRADERS", 200), ("GSTIN:", 40),
-    ("27AAPFU0939F1ZV", 120), ("Total", 400), ("3304.00", 480),
+    ("SHREE", 40),
+    ("GANESH", 110),
+    ("TRADERS", 200),
+    ("GSTIN:", 40),
+    ("27AAPFU0939F1ZV", 120),
+    ("Total", 400),
+    ("3304.00", 480),
 )
 
 
@@ -63,9 +66,7 @@ def test_attach_bboxes_fills_in_missing_boxes_only():
     extraction = InvoiceExtraction(
         vendor_name=ExtractedField(value="SHREE GANESH TRADERS", confidence=0.9),
         total=ExtractedField(value="3304.00", confidence=0.9),
-        vendor_gstin=ExtractedField(
-            value="27AAPFU0939F1ZV", confidence=0.9, bbox=[1, 2, 3, 4]
-        ),
+        vendor_gstin=ExtractedField(value="27AAPFU0939F1ZV", confidence=0.9, bbox=[1, 2, 3, 4]),
     )
 
     attach_bboxes(extraction, [page])
