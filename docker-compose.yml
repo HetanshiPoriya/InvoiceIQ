@@ -1,0 +1,100 @@
+# One command brings up the whole system:
+#
+#     docker compose up --build
+#
+#   API        http://localhost:8000/docs
+#   UI         http://localhost:8501
+#   MLflow     http://localhost:5000  (docker compose --profile training up)
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: invoiceiq
+      POSTGRES_PASSWORD: invoiceiq
+      POSTGRES_DB: invoiceiq
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U invoiceiq"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --save "" --appendonly no
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    ports:
+      - "6379:6379"
+
+  api:
+    build: .
+    environment: &app_env
+      INVOICEIQ_DATABASE_URL: postgresql+psycopg://invoiceiq:invoiceiq@postgres:5432/invoiceiq
+      INVOICEIQ_BROKER_URL: redis://redis:6379/0
+      INVOICEIQ_RESULT_BACKEND: redis://redis:6379/1
+      # A real worker is running here, so the API hands documents to the queue
+      # instead of processing them inline.
+      INVOICEIQ_EAGER: "false"
+      INVOICEIQ_STORAGE_DIR: /app/storage
+      INVOICEIQ_ENGINE: ${INVOICEIQ_ENGINE:-rules}
+      INVOICEIQ_OCR_ENGINE: ${INVOICEIQ_OCR_ENGINE:-paddle}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      # Shared so the worker writes the rendered page images the API serves.
+      - storage_data:/app/storage
+      - ./models:/app/models:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports:
+      - "8000:8000"
+
+  worker:
+    build: .
+    command: celery -A invoiceiq.worker.celery_app worker --loglevel=info --concurrency=2
+    environment: *app_env
+    volumes:
+      - storage_data:/app/storage
+      - ./models:/app/models:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    # Model loading needs headroom; OCR plus a transformer is not small.
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+
+  app:
+    build: .
+    command: streamlit run app/Home.py --server.port 8501 --server.address 0.0.0.0
+    environment:
+      INVOICEIQ_API_URL: http://api:8000
+    depends_on:
+      - api
+    ports:
+      - "8501:8501"
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.12.1
+    profiles: ["training"]
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlruns/mlflow.db
+      --default-artifact-root /mlruns/artifacts
+    volumes:
+      - ./mlruns:/mlruns
+    ports:
+      - "5000:5000"
+
+volumes:
+  postgres_data:
+  storage_data:

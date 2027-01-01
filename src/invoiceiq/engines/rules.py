@@ -18,7 +18,7 @@ import re
 from invoiceiq.document import Page, Word
 from invoiceiq.engines.base import ExtractionEngine
 from invoiceiq.ocr.reading_order import group_into_lines, line_text
-from invoiceiq.postprocess.line_items import table_region
+from invoiceiq.postprocess.line_items import table_columns, table_region
 from invoiceiq.postprocess.normalize import GSTIN_PATTERN, parse_amount
 from invoiceiq.schema import ExtractedField, InvoiceExtraction, LineItem, Source, union_box
 
@@ -54,6 +54,18 @@ AMOUNT_ANCHORS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("total", ("grand total", "total amount", "net amount", "amount payable", "invoice total", "total")),
 )
 STOP_LINE_KEYWORDS = ("sub total", "subtotal", "taxable", "total", "cgst", "sgst", "igst")
+#: Lines describing the *recipient* must never be mistaken for the supplier.
+BUYER_LINE_KEYWORDS = (
+    "bill to", "billed to", "ship to", "buyer", "consignee", "recipient",
+    "customer", "party", "place of supply", "sold to",
+)
+#: Tokens that begin invoice metadata. On many layouts the business name and
+#: "Invoice No: ..." sit on the same visual line, so the line is trimmed at the
+#: first of these rather than thrown away.
+META_TOKENS = frozenset(
+    {"invoice", "inv", "bill", "date", "dated", "gstin", "gst", "no", "no.", "no:",
+     "tax", "phone", "ph", "ph:", "mob", "mobile", "email", "tel", "tel:", "#"}
+)
 WORDS_ANCHORS = ("amount in words", "rupees in words", "in words", "amount (in words)")
 
 
@@ -66,6 +78,19 @@ def _field(words: list[Word], confidence: float, source: Source = Source.RULE) -
         page=words[0].page if words else 0,
         source=source,
     )
+
+
+def _trim_at_metadata(line: list[Word]) -> list[Word]:
+    """Keep the leading words of a line, stopping at invoice metadata."""
+    kept: list[Word] = []
+    for word in line:
+        token = word.text.lower().strip(":.,-")
+        if token in META_TOKENS and kept:
+            break
+        if token in META_TOKENS and not kept:
+            return []  # the line *starts* with metadata: not a business name
+        kept.append(word)
+    return kept
 
 
 def _amount_words_on_line(line: list[Word]) -> list[Word]:
@@ -295,23 +320,31 @@ class RulesEngine(ExtractionEngine):
         for line in lines[:12]:
             if line[0].page != 0:
                 continue
-            text = line_text(line).strip()
+            full_lowered = line_text(line).strip().lower()
+            if any(kw in full_lowered for kw in BUYER_LINE_KEYWORDS):
+                continue  # this is the recipient's block, not the supplier's
+
+            words = _trim_at_metadata(line)
+            if not words:
+                continue
+            text = line_text(words).strip()
             lowered = text.lower()
-            if len(text) < 4 or lowered in boilerplate or any(lowered == b for b in boilerplate):
+            if len(text) < 4 or lowered in boilerplate:
                 continue
             if GSTIN_RE.search(text.upper()) or DATE_RE.search(text):
                 continue
             letters = sum(c.isalpha() for c in text)
             if letters < len(text) * 0.6:
                 continue
-            top_ratio = 1.0 - min(line[0].cy / page_height, 1.0)
+
+            top_ratio = 1.0 - min(words[0].cy / page_height, 1.0)
             score = top_ratio * 2 + min(letters / 30, 1.0)
             if any(b in lowered for b in boilerplate):
                 score -= 1.0
             if text.isupper():
                 score += 0.3  # business names are usually set in caps at the top
             if best is None or score > best[0]:
-                best = (score, line)
+                best = (score, words)
 
         if best is not None:
             extraction.vendor_name = _field(best[1], self.ANCHOR_CONFIDENCE)
@@ -369,6 +402,9 @@ class RulesEngine(ExtractionEngine):
         if region is None:
             return []
         x1, y1, x2, y2 = region
+        columns = table_columns(all_words)
+        # Everything left of the second column header is description text.
+        description_limit = columns[1] if len(columns) > 1 else None
         body = [w for w in all_words if y1 < w.cy <= y2 and x1 - 5 <= w.cx <= x2 + 5]
         items: list[LineItem] = []
 
@@ -381,17 +417,27 @@ class RulesEngine(ExtractionEngine):
             if not amounts:
                 continue
 
-            description_words = [
-                w
-                for w in line
-                if not AMOUNT_TOKEN_RE.match(w.text)
-                and not HSN_RE.match(w.text)
-                and not PERCENT_RE.match(w.text)
-            ]
+            hsn = next((w for w in line if HSN_RE.match(w.text)), None)
+
+            # The description is everything to the LEFT of the second column,
+            # not every non-numeric token: filtering by token shape alone drops
+            # the "75" out of "A4 Paper Ream 75 GSM".
+            if description_limit is not None:
+                description_words = [w for w in line if w.cx < description_limit]
+            else:
+                column_words = [
+                    w for w in line
+                    if w is hsn or AMOUNT_TOKEN_RE.match(w.text) or PERCENT_RE.match(w.text)
+                ]
+                boundary = min((w.bbox[0] for w in column_words), default=None)
+                description_words = [
+                    w for w in line
+                    if (boundary is None or w.bbox[0] < boundary)
+                    and not AMOUNT_TOKEN_RE.match(w.text)
+                    and not HSN_RE.match(w.text)
+                ]
             if not description_words:
                 continue
-
-            hsn = next((w for w in line if HSN_RE.match(w.text)), None)
             rate = next((w for w in line if w.text.endswith("%") and PERCENT_RE.match(w.text)), None)
             numeric = [w for w in amounts if w is not hsn]
             amount = numeric[-1] if numeric else None

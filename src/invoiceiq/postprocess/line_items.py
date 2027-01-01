@@ -142,26 +142,66 @@ def extract_line_items(entities: list[Entity], tolerance: float = 0.6) -> list[L
     return rows_to_line_items(cluster_rows(item_entities, tolerance))
 
 
-def table_region(words: list[Word], header_keywords: tuple[str, ...] = ("description", "qty", "hsn", "amount", "particulars", "rate")) -> list[int] | None:
-    """Rough bounding box of the item table, from its header row.
+HEADER_KEYWORDS: tuple[str, ...] = (
+    "description", "qty", "quantity", "hsn", "sac", "amount", "particulars",
+    "rate", "item", "unit", "value", "price", "goods",
+)
 
-    Used to discard item-looking words printed outside the table (terms and
-    conditions often contain numbers that read like amounts). A proper solution
-    is Table Transformer detection; this keyword heuristic covers most layouts
-    at no inference cost.
+
+def find_table_header(
+    words: list[Word], header_keywords: tuple[str, ...] = HEADER_KEYWORDS
+) -> tuple[int, list[Word], list[list[Word]]] | None:
+    """Locate the item table's header row.
+
+    A line carrying two or more column words ("Description ... HSN ... Amount")
+    is the header. Returns its index, the line, and every line on the page, so
+    callers can work relative to it.
     """
     if not words:
         return None
     from invoiceiq.ocr.reading_order import group_into_lines
 
     lines = group_into_lines(words)
-    for i, line in enumerate(lines):
+    for index, line in enumerate(lines):
         text = " ".join(w.text.lower() for w in line)
-        if sum(kw in text for kw in header_keywords) >= 2:
-            below = [w for line2 in lines[i:] for w in line2]
-            xs1 = min(w.bbox[0] for w in below)
-            ys1 = min(w.bbox[1] for w in line)
-            xs2 = max(w.bbox[2] for w in below)
-            ys2 = max(w.bbox[3] for w in below)
-            return [xs1, ys1, xs2, ys2]
+        if sum(keyword in text for keyword in header_keywords) >= 2:
+            return index, line, lines
     return None
+
+
+def table_columns(words: list[Word]) -> list[int]:
+    """Left edge of each column, taken from the header row.
+
+    Header positions are far more reliable than token shape for deciding where
+    the description ends: a product name legitimately contains digits
+    ("A4 Paper Ream 75 GSM"), and only the column geometry knows that the 75
+    is still part of the name.
+    """
+    found = find_table_header(words)
+    if found is None:
+        return []
+    _, header, _ = found
+    return sorted(w.bbox[0] for w in header)
+
+
+def table_region(
+    words: list[Word], header_keywords: tuple[str, ...] = HEADER_KEYWORDS
+) -> list[int] | None:
+    """Rough bounding box of the item table, from its header row.
+
+    Used to discard item-looking words printed outside the table - terms and
+    conditions often contain numbers that read like amounts. A proper solution
+    is Table Transformer detection; this keyword heuristic covers most layouts
+    at no inference cost.
+    """
+    found = find_table_header(words, header_keywords)
+    if found is None:
+        return None
+    index, line, lines = found
+    below = [w for line2 in lines[index:] for w in line2]
+    return [
+        min(w.bbox[0] for w in below),
+        min(w.bbox[1] for w in line),
+        max(w.bbox[2] for w in below),
+        max(w.bbox[3] for w in below),
+    ]

@@ -1,0 +1,199 @@
+"""Command line interface.
+
+    invoiceiq process invoice.pdf --engine rules
+    invoiceiq compare invoice.pdf
+    invoiceiq validate-gstin 27AAPFU0939F1ZV
+    invoiceiq export --format xlsx --out invoices.xlsx
+    invoiceiq init-db
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import typer
+
+from invoiceiq import __version__
+
+app = typer.Typer(add_completion=False, help="InvoiceIQ: invoice extraction with Document AI.")
+
+
+@app.command()
+def version() -> None:
+    """Print the version and what is installed."""
+    from invoiceiq.config import get_settings
+    from invoiceiq.engines import available_engines
+
+    settings = get_settings()
+    typer.echo(f"InvoiceIQ {__version__}")
+    typer.echo(f"  engine:     {settings.engine}")
+    typer.echo(f"  ocr:        {settings.ocr_engine}")
+    for name, ready in available_engines().items():
+        typer.echo(f"  {name:11} {'available' if ready else 'not available'}")
+
+
+@app.command()
+def process(
+    path: Path = typer.Argument(..., exists=True, help="PDF or image to process"),
+    engine: str = typer.Option(None, "--engine", "-e", help="rules | layoutlmv3 | donut | vlm"),
+    out: Path = typer.Option(None, "--out", "-o", help="write the JSON result here"),
+    no_correct: bool = typer.Option(False, "--no-correct", help="skip rule-based correction"),
+    quiet: bool = typer.Option(False, "--quiet", "-q"),
+) -> None:
+    """Extract and validate one document."""
+    from invoiceiq.pipeline import process_document
+
+    result = process_document(path, engine_name=engine, correct=not no_correct)
+
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(result.model_dump_json(indent=2), encoding="utf-8")
+        typer.echo(f"Wrote {out}")
+    if not quiet:
+        _print_result(result)
+
+
+def _print_result(result) -> None:
+    invoice = result.normalized
+    typer.echo(f"\nEngine {result.engine} | {result.processing_ms} ms | {result.pages} page(s)")
+    typer.echo(f"Status {result.status} (confidence {result.overall_confidence:.2f})\n")
+    for label, value in (
+        ("Vendor", invoice.vendor_name),
+        ("Vendor GSTIN", invoice.vendor_gstin),
+        ("Invoice no", invoice.invoice_number),
+        ("Invoice date", invoice.invoice_date),
+        ("Place of supply", invoice.place_of_supply),
+        ("Subtotal", invoice.subtotal),
+        ("CGST", invoice.cgst),
+        ("SGST", invoice.sgst),
+        ("IGST", invoice.igst),
+        ("Total", invoice.total),
+    ):
+        typer.echo(f"  {label:16} {value if value is not None else '-'}")
+
+    if invoice.line_items:
+        typer.echo(f"\n  {len(invoice.line_items)} line item(s):")
+        for item in invoice.line_items:
+            typer.echo(
+                f"    {item.position + 1}. {(item.description or '?')[:44]:44} "
+                f"{item.quantity or '-':>8} x {item.unit_price or '-':>10} = {item.amount or '-':>12}"
+            )
+
+    if result.corrections:
+        typer.echo("\n  Corrections applied:")
+        for correction in result.corrections:
+            typer.echo(
+                f"    {correction.field}: {correction.old_value!r} -> "
+                f"{correction.new_value!r} ({correction.reason})"
+            )
+
+    if result.issues:
+        typer.echo("\n  Validation:")
+        for issue in result.issues:
+            typer.echo(f"    [{issue.severity}] {issue.rule}: {issue.message}")
+    else:
+        typer.echo("\n  Validation: all checks passed")
+
+
+@app.command()
+def compare(
+    path: Path = typer.Argument(..., exists=True),
+    engines: str = typer.Option("rules,layoutlmv3,donut,vlm", "--engines"),
+) -> None:
+    """Run several engines over one document and print a comparison table."""
+    from invoiceiq.pipeline import compare_engines
+    from invoiceiq.schema import InvoiceResult
+
+    names = [n.strip() for n in engines.split(",") if n.strip()]
+    outcomes = compare_engines(path, names)
+
+    typer.echo(f"\n{'engine':12} {'status':15} {'conf':>6} {'ms':>7} {'items':>6} {'issues':>7}  total")
+    typer.echo("-" * 78)
+    for name in names:
+        outcome = outcomes.get(name)
+        if isinstance(outcome, InvoiceResult):
+            typer.echo(
+                f"{name:12} {str(outcome.status):15} {outcome.overall_confidence:6.2f} "
+                f"{outcome.processing_ms:7d} {len(outcome.normalized.line_items):6d} "
+                f"{len(outcome.issues):7d}  {outcome.normalized.total or '-'}"
+            )
+        else:
+            typer.echo(f"{name:12} unavailable: {outcome}")
+
+
+@app.command("validate-gstin")
+def validate_gstin_command(gstin: str) -> None:
+    """Check a GSTIN's format, state code and checksum, and try to repair it."""
+    from invoiceiq.validation.gstin import repair_gstin, state_name, validate_gstin
+
+    errors = validate_gstin(gstin)
+    if not errors:
+        typer.echo(f"{gstin}: valid ({state_name(gstin)})")
+        return
+
+    typer.echo(f"{gstin}: {', '.join(errors)}")
+    repaired, changed = repair_gstin(gstin)
+    if changed:
+        typer.echo(f"  repaired to {repaired} ({state_name(repaired)})")
+    else:
+        typer.echo("  no unambiguous repair found")
+    raise typer.Exit(1)
+
+
+@app.command("init-db")
+def init_db_command() -> None:
+    """Create the database tables."""
+    from invoiceiq.config import get_settings
+    from invoiceiq.db import init_db
+
+    init_db()
+    typer.echo(f"Initialised {get_settings().database_url}")
+
+
+@app.command()
+def export(
+    export_format: str = typer.Option("xlsx", "--format", "-f", help="xlsx | csv | tally | json"),
+    out: Path = typer.Option(Path("invoiceiq_export.xlsx"), "--out", "-o"),
+) -> None:
+    """Export approved invoices from the database."""
+    from invoiceiq.db import repo, session_scope
+    from invoiceiq.export import export_to_file, invoices_csv, results_json, tally_csv
+
+    with session_scope() as session:
+        results = repo.reportable_results(session)
+
+    if not results:
+        typer.echo("No approved invoices to export.")
+        raise typer.Exit(0)
+
+    if export_format == "xlsx":
+        export_to_file(results, out)
+    else:
+        body = {"csv": invoices_csv, "tally": tally_csv, "json": results_json}[export_format](results)
+        out.write_text(body, encoding="utf-8")
+    typer.echo(f"Exported {len(results)} invoice(s) to {out}")
+
+
+@app.command()
+def stats() -> None:
+    """Print document counts, the auto-approve rate and the top failing rules."""
+    from invoiceiq.db import repo, session_scope
+
+    with session_scope() as session:
+        counts = repo.status_counts(session)
+        issues = repo.issue_counts(session)[:8]
+
+    total = sum(counts.values())
+    typer.echo(json.dumps({"statuses": counts, "total": total}, indent=2))
+    if total:
+        auto = counts.get("AUTO_APPROVED", 0)
+        typer.echo(f"Auto-approve rate: {auto / total:.1%}")
+    if issues:
+        typer.echo("\nMost frequent validation issues:")
+        for issue in issues:
+            typer.echo(f"  {issue['count']:5d}  [{issue['severity']}] {issue['rule']}")
+
+
+if __name__ == "__main__":
+    app()
