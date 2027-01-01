@@ -75,28 +75,84 @@ layer is pluggable at all.
 
 ## Results
 
-Not yet filled in - no fine-tuned checkpoint has been trained for this
-repository, so quoting numbers here would be fiction. The table below is the
-shape the results take; regenerate it with `make eval`, which writes
-`results/comparison.md`.
+### Rules baseline, synthetic held-out set
+
+Reproduce from a clean checkout - no GPU, no weights, no network:
+
+```bash
+python synth/generate.py --count 400 --out data/synthetic --validate
+python scripts/make_splits.py --input data/synthetic --out data/synthetic/splits
+python evaluation/run_eval.py --data data/synthetic \
+    --split data/synthetic/splits/test.txt --engines rules --out results
+```
+
+160 held-out documents, **grouped by vendor** so no template in the test set
+appears in train, and all 400 pass every validation rule at generation time.
 
 | Engine | Header field F1 | Line-item F1 | Doc exact match | Validation pass | Median latency/page |
 |---|---|---|---|---|---|
-| Rules baseline | – | – | – | – | – |
+| Rules baseline | **1.000** | **1.000** | **100.0%** | **100.0%** | 138 ms |
+
+Latency is per page on one CPU core and moved between 90 ms and 158 ms across
+runs on the same machine, so treat it as an order of magnitude rather than a
+measurement: it is "fast enough that OCR dominates", not a benchmark.
+
+Per field, all at F1 1.000 with support 160 (74 CGST/SGST, 86 IGST, 29
+discount, 159 round-off): vendor_name, vendor_gstin, vendor_address,
+buyer_name, buyer_gstin, invoice_number, invoice_date, place_of_supply,
+subtotal, discount, cgst, sgst, igst, round_off, total, amount_in_words.
+
+### Read this number correctly
+
+It is a **sanity check, not a result**, and the distinction matters more than
+the figure:
+
+- **The generator and the extractor share assumptions.** Both were written in
+  this repository, against the same idea of what an invoice looks like. A
+  perfect score partly measures that agreement. It is the upper bound the
+  pipeline can reach, not the score it will get on someone's invoices.
+- **No OCR was involved.** These are digital PDFs with a text layer, so
+  `ingest.py` takes the exact-coordinates shortcut and the OCR engine never
+  runs. This measures extraction in isolation - which is genuinely useful,
+  because it means any error on a scan is attributable to OCR rather than to
+  the field logic, but it is not the end-to-end number.
+- **Four layouts and twelve themes is not the real world.** A vendor-grouped
+  split guarantees the *vendor* is unseen; it cannot manufacture template
+  diversity the generator does not have.
+- **Threshold tuning is degenerate here.** With zero errors in the test set,
+  the precision/coverage curve resolves to threshold 0.0 at coverage 1.0:
+  there is nothing to trade off. Experiment E6 needs real invoices to mean
+  anything, and the rules engine's fixed per-rule confidences would limit it
+  even then.
+
+The honest next number requires real labelled invoices, split by vendor. Until
+then the LayoutLMv3, Donut and VLM rows stay empty rather than fictional:
+
+| Engine | Header field F1 | Line-item F1 | Doc exact match | Validation pass | Median latency/page |
+|---|---|---|---|---|---|
 | LayoutLMv3 | – | – | – | – | – |
 | Donut | – | – | – | – | – |
 | VLM zero-shot | – | – | – | – | – |
-| Best + correction | – | – | – | – | – |
 
-What the test suite *does* establish today, on the fixture invoice:
+### What this run found
 
-- the rules baseline extracts every header field and both line items correctly
-  from a digital PDF, with no validation issues;
-- with the grand total corrupted, validation catches `TOTAL_MISMATCH` and the
-  correction solver restores the right total from the amount in words;
-- 300 of 300 generated synthetic invoices satisfy every validation rule.
+Running the evaluation was worth more than the score it produced. Measuring
+160 documents instead of one fixture exposed five real defects, every one of
+them invisible to a passing test suite:
 
-Every number above is reproducible from a script, per project rule 5.
+| Defect | Effect | Caught by |
+|---|---|---|
+| Negative amounts were not recognised as amount tokens | A round-off of `-0.40` was skipped, the extractor took the *grand total* from the row below as the round-off, and the correction solver then "proved" the correct total wrong and overwrote it | `total` wrong on 3 of 8 sample invoices |
+| The solver trusted an out-of-range round-off | A fabricated total replaced a correctly read one | Same |
+| The vendor-name scorer rewarded length | A postal address is longer than a business name, so the address won | `vendor_name` = the buyer's address |
+| Buyer-block tracking was missing in the name extractor | The recipient's address was read as the supplier's name | Same |
+| `buyer_name` and `vendor_address` were never extracted at all | Both fields scored F1 0.000 despite being in the schema, the exports and the review UI | Per-field breakdown |
+
+Header F1 moved 0.874 -> 0.907 -> 0.999 -> 1.000 as these were fixed. The
+per-field table is why: a single aggregate would have hidden two fields at
+zero behind fourteen at one.
+
+Every number here is reproducible from a script, per project rule 5.
 
 ## Reporting failures too
 

@@ -56,6 +56,31 @@ a language model**: `invoiceiq/ask.py` parses the question into a structured
 database query, so asking "how much did we spend with Shree Ganesh Traders?"
 sends no vendor name, and no invoice, anywhere.
 
+## Email ingestion
+
+Reading a mailbox means handling the least trusted input the system has, so
+`invoiceiq/mailbox.py` is deliberately conservative:
+
+- **Attachments are never trusted by filename or declared type.** Both are
+  ignored; `check_file` sniffs the magic bytes, exactly as for an upload. A
+  `.pdf` that is really an executable is rejected, and a PDF mislabelled
+  `application/octet-stream` - which senders do constantly - is accepted.
+- **The filename never reaches the filesystem.** Storage writes to
+  `source.pdf` under a random document id, so `../../etc/passwd.pdf` has
+  nowhere to go. There is a test for exactly that.
+- **Nothing is executed, expanded or followed.** No archives are unpacked, no
+  links in the body are fetched, no HTML is rendered.
+- **Work per run is bounded** - 50 messages, 10 attachments each - so one
+  broken or malicious sender cannot fill the disk.
+- **Mail is marked read, never deleted.** The mailbox is somebody's record.
+- **Credentials come from the environment only**, never from a file in the
+  repository. Use an app password, and give the account access to nothing but
+  the invoice mailbox.
+
+Everything touching the network is behind a single `Mailbox` protocol, so the
+ingestion logic is tested against an in-memory fake with no account, no
+credentials and no network.
+
 ## Model and dataset licences
 
 - **`microsoft/layoutlmv3-base` is CC BY-NC-SA 4.0: non-commercial.** Any

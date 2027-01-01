@@ -32,12 +32,11 @@ making the data already in the database useful:
 | Vendor memory | `invoiceiq/vendors.py` | The second invoice from a vendor should be easier than the first. Recovering a vendor GSTIN that OCR lost is the difference between claiming input tax credit and not. |
 | Question answering | `invoiceiq/ask.py` | "How much did we spend on travel last month?" is the real question. Answered by a parser rather than a language model, so the figures cannot be invented and nothing leaves the machine. |
 | Active-learning loop | `GET /training-data`, `GET /stats/corrections` | The corrections table was already a training set; it needed a way out of the database and a ranking of which fields to label first. |
+| Email ingestion | `invoiceiq/mailbox.py` | Most invoices are emailed, not uploaded. Everything network-facing sits behind one `Mailbox` protocol, so the logic is tested against an in-memory fake with no account and no network - which is what made it worth building rather than leaving as a stub. |
+| Dependency-free PDF renderer | `synth/simple_pdf.py` | WeasyPrint needs GTK, and installing the wheel without it fails at import time. The synthetic corpus - and every number measured from it - was unreproducible for anyone who could not get GTK working. |
 
 ### Deliberately not built
 
-- **Email ingestion.** Needs a mailbox, stored credentials and an IMAP poller,
-  none of which can be tested honestly without an account. Upload, API and CLI
-  cover the same need.
 - **Handwritten kirana bills.** A different problem with a different model
   (handwriting recognition), not a tweak to this pipeline. Listed under known
   limits instead of half-solved.

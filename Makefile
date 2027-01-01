@@ -25,11 +25,11 @@ test-cov:  ## Run tests with a coverage report
 	$(PYTEST) --cov=invoiceiq --cov-report=term-missing
 
 lint:  ## Lint with ruff
-	$(PY) -m ruff check src tests synth training evaluation app
+	$(PY) -m ruff check src tests synth training evaluation app scripts
 
 format:  ## Auto-format with ruff
-	$(PY) -m ruff format src tests synth training evaluation app
-	$(PY) -m ruff check --fix src tests synth training evaluation app
+	$(PY) -m ruff format src tests synth training evaluation app scripts
+	$(PY) -m ruff check --fix src tests synth training evaluation app scripts
 
 typecheck:  ## Type-check with mypy
 	$(PY) -m mypy
@@ -63,6 +63,12 @@ train-donut:  ## Fine-tune Donut (needs a GPU)
 
 eval:  ## Evaluate every engine on the test split
 	$(PY) evaluation/run_eval.py --split data/splits/test.txt --out results
+
+eval-baseline:  ## Reproduce the published rules-baseline numbers from scratch
+	$(PY) synth/generate.py --count 400 --out data/synthetic --validate
+	$(PY) scripts/make_splits.py --input data/synthetic --out data/synthetic/splits
+	$(PY) evaluation/run_eval.py --data data/synthetic \
+		--split data/synthetic/splits/test.txt --engines rules --out results
 
 docker:  ## Build the Docker image
 	docker compose build

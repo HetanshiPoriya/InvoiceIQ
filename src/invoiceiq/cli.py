@@ -219,6 +219,34 @@ def ask(question: str = typer.Argument(..., help="a plain-English question")) ->
             typer.echo(f"  {row.get('key', '')}: {row.get('total', row.get('invoices', ''))}")
 
 
+@app.command(name="fetch-email")
+def fetch_email(
+    limit: int = typer.Option(50, help="most messages to read in one run"),
+    engine: str | None = typer.Option(None, help="override the extraction engine"),
+) -> None:
+    """Ingest invoice attachments from the configured IMAP mailbox.
+
+    Needs INVOICEIQ_IMAP_HOST, INVOICEIQ_IMAP_USER and INVOICEIQ_IMAP_PASSWORD.
+    Use an app password, not your account password. Mail is marked read, never
+    deleted.
+    """
+    from invoiceiq.mailbox import poll_once
+
+    try:
+        report = poll_once(engine=engine, limit=limit)
+    except RuntimeError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(2) from exc
+
+    typer.echo(
+        f"{report.messages_seen} message(s), {report.attachments_found} attachment(s): "
+        f"{report.ingested} ingested, {len(report.duplicates)} duplicate(s), "
+        f"{len(report.rejected)} rejected"
+    )
+    for filename, reason in report.rejected:
+        typer.echo(f"  skipped {filename}: {reason}")
+
+
 @app.command()
 def vendors() -> None:
     """Print what vendor memory has learned from accepted invoices."""

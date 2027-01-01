@@ -28,7 +28,10 @@ INVOICE_NO_RE = re.compile(
     # Longest alternative first, and \b on both sides, so "inv" cannot match
     # inside "Invoice" and capture the remainder of the word.
     r"\b(?:tax\s+invoice|invoice|bill|inv)\b\.?\s*(?:no|number|num|#)?\b\.?\s*[:\-#]\s*"
-    r"([A-Z0-9][A-Z0-9/\-_]{2,})",
+    # One character is enough after an explicit label: small traders really do
+    # number invoices 1, 2, 3, and requiring three characters silently dropped
+    # every such invoice number rather than flagging it.
+    r"([A-Z0-9][A-Z0-9/\-_]*)",
     re.IGNORECASE,
 )
 DATE_RE = re.compile(
@@ -37,7 +40,14 @@ DATE_RE = re.compile(
     r"|\d{1,2}[\s\-]*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*[\s\-,]*\d{2,4})\b",
     re.IGNORECASE,
 )
-AMOUNT_TOKEN_RE = re.compile(r"^[\u20b9]?[\d,]+(?:\.\d{1,2})?$")
+#: An amount *token*, as printed. Negatives matter more than they look: round-off
+#: is very often negative ("-0.40"), and a discount or credit may print as
+#: "(1,200.00)" or "1,200.00-" depending on the accounting package. Without
+#: these, the token is not recognised as an amount at all, the extractor looks
+#: further down the page, and picks up the next row's figure instead.
+AMOUNT_TOKEN_RE = re.compile(
+    r"^\(?-?[\u20b9]?-?[\d,]+(?:\.\d{1,2})?-?\)?$"
+)
 HSN_RE = re.compile(r"^\d{4,8}$")
 PERCENT_RE = re.compile(r"^(\d{1,2}(?:\.\d{1,2})?)\s*%?$")
 
@@ -58,6 +68,12 @@ STOP_LINE_KEYWORDS = ("sub total", "subtotal", "taxable", "total", "cgst", "sgst
 BUYER_LINE_KEYWORDS = (
     "bill to", "billed to", "ship to", "buyer", "consignee", "recipient",
     "customer", "party", "place of supply", "sold to",
+)
+#: Labels introducing the recipient's name. Ordered longest-first so
+#: "billed to" is not matched as "bill to" with a stray "ed to" left behind.
+BUYER_NAME_LABELS = (
+    "billed to", "bill to", "consignee", "buyer", "sold to", "ship to",
+    "customer name", "customer",
 )
 #: Labels that mark a return to the supplier's own details, ending a recipient
 #: address block.
@@ -86,6 +102,39 @@ def _field(words: list[Word], confidence: float, source: Source = Source.RULE) -
     )
 
 
+def _words_after_label(line: list[Word], label: str) -> list[Word]:
+    """The words of ``line`` that follow ``label``.
+
+    Works word by word rather than on the joined string, because the caller
+    needs real ``Word`` objects - they carry the coordinates the review UI
+    draws boxes from, which a sliced string would lose.
+    """
+    accumulated = ""
+    for index, word in enumerate(line):
+        accumulated = f"{accumulated} {word.text}".strip().lower()
+        if label in accumulated:
+            remainder = line[index + 1 :]
+            # The label may end mid-word ("Bill To:Acme"); nothing to do about
+            # the split token itself, but drop a bare separator if it is one.
+            return [w for w in remainder if w.text.strip(" :-")]
+    return []
+
+
+def _looks_like_address(text: str) -> bool:
+    """Is this a postal address rather than a business name?
+
+    Indian addresses end in a six-digit PIN code and usually open with a house,
+    plot or door number. Business names do neither, which makes this a cheap
+    and reliable way to stop the address - printed directly beneath the name,
+    in the same block, and longer than it - from being taken for the name.
+    """
+    if re.search(r"\b\d{6}\b", text):
+        return True
+    if re.match(r"^\s*(?:no\.?\s*)?\d+\s*[,/-]", text, re.IGNORECASE):
+        return True
+    return text.count(",") >= 2 and any(ch.isdigit() for ch in text)
+
+
 def _trim_at_metadata(line: list[Word]) -> list[Word]:
     """Keep the leading words of a line, stopping at invoice metadata."""
     kept: list[Word] = []
@@ -97,6 +146,34 @@ def _trim_at_metadata(line: list[Word]) -> list[Word]:
             return []  # the line *starts* with metadata: not a business name
         kept.append(word)
     return kept
+
+
+def _trim_at_column_gap(words: list[Word]) -> list[Word]:
+    """Keep the leading words, stopping where a second column begins.
+
+    Invoices print two columns per visual row - the supplier's address beside
+    the invoice date, the recipient's name beside the place of supply - so a
+    line of words is often two unrelated fields. Measured on rendered pages,
+    gaps inside a phrase run 6-13px while the gap between columns runs
+    365-548px, which makes this a far more reliable cut than a list of label
+    keywords: it also catches the labels nobody thought to enumerate
+    ("Reverse Charge", "Vehicle No", "Transport").
+
+    The threshold is relative to the text size so it holds at any DPI.
+    """
+    if len(words) < 2:
+        return list(words)
+    gaps = [words[i + 1].bbox[0] - words[i].bbox[2] for i in range(len(words) - 1)]
+    heights = [w.bbox[3] - w.bbox[1] for w in words] or [1]
+    line_height = sorted(heights)[len(heights) // 2]
+    ordinary = sorted(g for g in gaps if g > 0)
+    median_gap = ordinary[len(ordinary) // 2] if ordinary else 0
+    threshold = max(3 * median_gap, 2.5 * line_height, 12)
+
+    for index, gap in enumerate(gaps):
+        if gap > threshold:
+            return words[: index + 1]
+    return list(words)
 
 
 def _amount_words_on_line(line: list[Word]) -> list[Word]:
@@ -131,6 +208,8 @@ class RulesEngine(ExtractionEngine):
         self._extract_dates(extraction, lines)
         self._extract_amounts(extraction, lines)
         self._extract_vendor_name(extraction, pages, lines)
+        self._extract_addresses(extraction, lines)
+        self._extract_buyer_name(extraction, lines)
         self._extract_amount_in_words(extraction, lines)
         self._extract_place_of_supply(extraction, lines)
         extraction.line_items = self._extract_line_items(pages, all_words)
@@ -215,7 +294,11 @@ class RulesEngine(ExtractionEngine):
             if not match:
                 continue
             value = match.group(1).strip(":-#")
-            if DATE_RE.fullmatch(value) or len(value) < 3:
+            if DATE_RE.fullmatch(value) or not value:
+                continue
+            # A bare number is only credible directly after the label; anywhere
+            # else it is far more likely to be a quantity or a page number.
+            if len(value) < 3 and not value.isdigit():
                 continue
             anchor = next(
                 (w for w in line if value.upper() in w.text.upper() or w.text.upper() in value.upper()),
@@ -337,15 +420,26 @@ class RulesEngine(ExtractionEngine):
             "triplicate", "recipient", "cash memo", "retail invoice", "estimate", "quotation",
         )
         best: tuple[float, list[Word]] | None = None
+        buyer_context = 0
 
         for line in lines[:12]:
             if line[0].page != 0:
                 continue
             full_lowered = line_text(line).strip().lower()
+            # Same block tracking as the GSTIN attribution: "Bill To:" heads an
+            # address block whose continuation lines carry no keyword of their
+            # own, so testing one line at a time lets the recipient's address
+            # be read as the supplier's name.
             if any(kw in full_lowered for kw in BUYER_LINE_KEYWORDS):
-                continue  # this is the recipient's block, not the supplier's
+                buyer_context = self.BUYER_BLOCK_LINES
+                continue
+            if any(kw in full_lowered for kw in SELLER_LINE_KEYWORDS):
+                buyer_context = 0
+            elif buyer_context:
+                buyer_context -= 1
+                continue  # still inside the recipient's block
 
-            words = _trim_at_metadata(line)
+            words = _trim_at_column_gap(_trim_at_metadata(line))
             if not words:
                 continue
             text = line_text(words).strip()
@@ -357,9 +451,14 @@ class RulesEngine(ExtractionEngine):
             letters = sum(c.isalpha() for c in text)
             if letters < len(text) * 0.6:
                 continue
+            if _looks_like_address(text):
+                continue  # the supplier's address prints directly beneath its name
 
             top_ratio = 1.0 - min(words[0].cy / page_height, 1.0)
-            score = top_ratio * 2 + min(letters / 30, 1.0)
+            # Position dominates and length is worth little: a postal address
+            # is always longer than a business name, so rewarding length in
+            # proportion simply hands it the win.
+            score = top_ratio * 3 + min(letters / 60, 0.5)
             if any(b in lowered for b in boilerplate):
                 score -= 1.0
             if text.isupper():
@@ -369,6 +468,84 @@ class RulesEngine(ExtractionEngine):
 
         if best is not None:
             extraction.vendor_name = _field(best[1], self.ANCHOR_CONFIDENCE)
+
+    def _extract_buyer_name(
+        self, extraction: InvoiceExtraction, lines: list[list[Word]]
+    ) -> None:
+        """The recipient's name, which follows the "Bill To:" label.
+
+        Two shapes are common and both appear in the wild: the name on the same
+        line as the label ("Bill To: Acme Industries") and the name on the line
+        beneath it. The label is stripped either way, and anything that looks
+        like an address or a GSTIN is rejected so a missing name does not
+        silently become the first line of the address.
+        """
+        for index, line in enumerate(lines):
+            text = line_text(line).strip()
+            lowered = text.lower()
+            label = next((kw for kw in BUYER_NAME_LABELS if kw in lowered), None)
+            if label is None:
+                continue
+
+            # Same line after the label first, then the line below it. Each
+            # candidate is trimmed to its own column *before* being judged: an
+            # untrimmed candidate carries whatever sits in the next column
+            # ("... Place of Supply: ...", "... Date: 14-12-2026"), and judging
+            # that would reject a perfectly good name because of its neighbour.
+            candidates = [_words_after_label(line, label)]
+            if index + 1 < len(lines):
+                candidates.append(lines[index + 1])
+
+            for candidate in candidates:
+                trimmed = _trim_at_column_gap(_trim_at_metadata(candidate))
+                if trimmed and self._is_name(line_text(trimmed)):
+                    extraction.buyer_name = _field(trimmed, self.ANCHOR_CONFIDENCE)
+                    return
+
+    @staticmethod
+    def _is_name(text: str) -> bool:
+        """A business name, as opposed to an address, a code or a date."""
+        text = text.strip(" :-")
+        if len(text) < 4:
+            return False
+        if GSTIN_RE.search(text.upper()) or DATE_RE.search(text):
+            return False
+        if _looks_like_address(text):
+            return False
+        letters = sum(c.isalpha() for c in text)
+        return letters >= len(text) * 0.6
+
+    def _extract_addresses(
+        self, extraction: InvoiceExtraction, lines: list[list[Word]]
+    ) -> None:
+        """The supplier's address: the address block nearest the top.
+
+        Addresses are recognised by shape rather than by a label, because most
+        invoices never label them - the supplier's address simply sits under
+        the supplier's name. The first address-shaped line that is not inside
+        the recipient's block is the supplier's.
+        """
+        buyer_context = 0
+        for line in lines[:14]:
+            if line[0].page != 0:
+                continue
+            text = line_text(line).strip()
+            lowered = text.lower()
+            if any(kw in lowered for kw in BUYER_LINE_KEYWORDS):
+                buyer_context = self.BUYER_BLOCK_LINES
+                continue
+            if any(kw in lowered for kw in SELLER_LINE_KEYWORDS):
+                buyer_context = 0
+            elif buyer_context:
+                buyer_context -= 1
+                continue
+
+            if GSTIN_RE.search(text.upper()):
+                continue
+            if _looks_like_address(text) and len(text) >= 10:
+                trimmed = _trim_at_column_gap(line)
+                extraction.vendor_address = _field(trimmed or line, self.ANCHOR_CONFIDENCE)
+                return
 
     def _extract_amount_in_words(
         self, extraction: InvoiceExtraction, lines: list[list[Word]]

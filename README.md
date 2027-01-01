@@ -69,6 +69,9 @@ human has looked at it.
 - **Answer questions** in plain English — "how much did we spend on travel last
   month?" — with a parser, not a language model: the figures come from the
   database, so they cannot be invented, and nothing leaves the machine.
+- **Ingest from email** as well as upload, because most invoices arrive as
+  attachments. Attachments are trusted by magic bytes, never by filename or by
+  the type the sender declares; mail is marked read, never deleted.
 - **Export** to formatted Excel, CSV, a Tally-compatible purchase register, or
   JSON — with a spend, category and GST/ITC dashboard.
 
@@ -99,6 +102,7 @@ invoiceiq compare invoice.pdf              # every engine, side by side
 invoiceiq validate-gstin 27AAPFUO939F1ZV   # checksum + repair
 invoiceiq vendors                          # what vendor memory has learned
 invoiceiq ask "GST paid on travel last month"
+invoiceiq fetch-email                      # pull invoices from the inbox
 ```
 
 The default install deliberately pulls **no PyTorch**. The rules engine, the
@@ -216,7 +220,7 @@ fine-tuning stage always uses real data. See **[docs/DATA.md](docs/DATA.md)**.
 
 | Engine | Strengths | Weaknesses |
 |---|---|---|
-| **Rules** | Fast, explainable, no training, no weights | Breaks on unseen layouts (~50-70% field accuracy) |
+| **Rules** | Fast, explainable, no training, no weights | Tuned to layouts it has seen; degrades on unfamiliar ones and on OCR noise |
 | **LayoutLMv3** | Strong on header fields, fast, returns bounding boxes | Needs OCR; line items need post-processing; **non-commercial licence** |
 | **Donut** | No OCR errors to inherit; nested line items come naturally | Slower; needs more data; can hallucinate; no boxes |
 | **VLM** | No training at all; handles unseen layouts | Slow, costly, and the document leaves your machine |
@@ -225,10 +229,33 @@ The final system is a hybrid: the best model for extraction, **rules for
 validation**, and optionally a VLM fallback for documents nothing else is sure
 about.
 
-Results are not filled in yet — no checkpoint has been trained for this
-repository, and quoting numbers without one would be fiction. `make eval`
-regenerates **[docs/EVALUATION.md](docs/EVALUATION.md)** from
-`results/comparison.md`.
+### Measured so far
+
+The rules baseline, on 160 held-out synthetic invoices split by vendor — no
+GPU, no weights, no network, reproducible from a clean checkout:
+
+| Engine | Header field F1 | Line-item F1 | Doc exact match | Validation pass | Median latency/page |
+|---|---|---|---|---|---|
+| Rules baseline | 1.000 | 1.000 | 100.0% | 100.0% | 138 ms |
+
+**Read that as a sanity check, not a result.** The generator and the extractor
+were written in the same repository against the same idea of an invoice, so a
+perfect score partly measures their agreement; these are digital PDFs with a
+text layer, so OCR never runs; and four layouts is not the real world. It is
+the pipeline's upper bound, not its score on your invoices. The model rows
+stay empty until there is a checkpoint and real labelled invoices — quoting
+numbers without them would be fiction.
+
+What the run was actually worth: measuring 160 documents instead of one
+fixture exposed **five real defects** that a passing test suite had not —
+among them negative amounts not being recognised (a `-0.40` round-off made the
+solver overwrite a correct grand total with a fabricated one) and two fields,
+`buyer_name` and `vendor_address`, that were in the schema, the exports and the
+review UI but never extracted at all. Header F1 went 0.874 → 1.000 as they were
+fixed. Details and the per-field table:
+**[docs/EVALUATION.md](docs/EVALUATION.md)**.
+
+`make eval` regenerates it from `results/comparison.md`.
 
 ## Training
 
@@ -254,15 +281,17 @@ score after each stage; the ablation is more interesting than the final number.
 make test
 ```
 
-314 tests, no network, no GPU, no model weights required. They cover GSTIN
+360 tests, no network, no GPU, no model weights required. They cover GSTIN
 checksums and repair, amount and date parsing (Indian grouping, currency noise,
 O/0 confusion, day-first dates), lakh/crore amount-in-words in both directions,
 every GST rule, the correction solver, BIO decoding including the malformed
 sequences real models emit, line-item row clustering, ingestion and the
 text-layer shortcut, the full API lifecycle, Excel export correctness (numbers
 must be numbers), storage path safety, HSN-based categorisation, vendor memory
-(including that it never overwrites a confident read), question parsing, and
-the synthetic generator's own consistency.
+(including that it never overwrites a confident read), question parsing, email
+ingestion against an in-memory mailbox (including that a `../../etc/passwd.pdf`
+attachment cannot escape the storage directory), all four synthetic layouts
+end to end, and the synthetic generator's own consistency.
 
 Fixture PDFs are built by a ~60-line standard-library PDF writer, so the suite
 needs no WeasyPrint, no GTK and no sample files.
@@ -288,6 +317,10 @@ Details: **[docs/PRIVACY.md](docs/PRIVACY.md)**.
 
 Worth stating plainly, because they are what a reviewer will ask about:
 
+- **the only measured numbers are on synthetic data**, generated by this same
+  repository and rendered as digital PDFs, so OCR never runs and the generator
+  shares the extractor's assumptions — treat them as an upper bound, not a
+  result (see [docs/EVALUATION.md](docs/EVALUATION.md));
 - no fine-tuned checkpoint is published yet, so the default engine is the rules
   baseline and the LayoutLMv3/Donut engines report themselves unavailable until
   one is trained or downloaded;
@@ -300,8 +333,9 @@ Worth stating plainly, because they are what a reviewer will ask about:
   plainly when a question falls outside that rather than guessing;
 - expense categories are heuristic — an HSN prefix table plus keywords — and a
   vendor billing everything under one generic SAC code will land in one bucket;
-- there is **no email ingestion**: invoices are uploaded through the UI, the API
-  or the CLI.
+- email ingestion is **IMAP only** and polls on demand or on a beat schedule;
+  there is no webhook or push path, and it needs an app password to be set up
+  deliberately;
 - GSTINs are validated **offline only** — the format and checksum are checked,
   not whether the registration actually exists.
 

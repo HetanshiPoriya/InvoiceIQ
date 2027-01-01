@@ -18,6 +18,7 @@ Faker-style Indian data ──► Jinja2 HTML templates (4 structures x 8 themes
   business names, addresses,      │
   valid GSTINs (real checksums),  ▼
   HSN codes, GST math       WeasyPrint → PDF → image (pypdfium2)
+                            (or the built-in renderer, below)
                                   │
                                   ▼
             Albumentations: rotation, perspective, blur, shadow,
@@ -26,6 +27,36 @@ Faker-style Indian data ──► Jinja2 HTML templates (4 structures x 8 themes
                                   ▼
           image + ground-truth JSON + word boxes from the text layer
 ```
+
+### Two renderers, and why
+
+WeasyPrint produces far better-looking pages and is what the augmentation
+presets are meant to rasterise. It also needs GTK, which is absent on most
+Windows machines and on slim containers - and when the wheel is installed
+without those libraries it fails when the module is *imported*, not when it is
+installed. That made the corpus, and every number measured from it,
+unreproducible for anyone who could not get GTK working.
+
+`synth/simple_pdf.py` removes that dependency for the text-layer path. It
+writes a real PDF with the standard library alone - positioned Helvetica, one
+content stream, a correct xref table - from which pdfplumber extracts words and
+coordinates exactly as it does from a vendor's own software-generated invoice.
+The generator uses WeasyPrint when it works and falls back automatically,
+recording which renderer produced each document in `ground_truth.jsonl`.
+
+The two are not interchangeable, and the split is deliberate:
+
+| | WeasyPrint | Built-in |
+|---|---|---|
+| Needs GTK | yes | no |
+| Styled, worth rasterising for OCR | yes | no |
+| Real text layer with exact coordinates | yes | yes |
+| Good for evaluating *extraction* | yes | yes |
+| Good for evaluating *OCR* | yes | **no** |
+
+So the published rules-baseline numbers are measured on built-in-rendered
+digital PDFs and say so: they isolate extraction, and any error on a real scan
+is attributable to OCR rather than to the field logic.
 
 ### Layout variety beats document count
 

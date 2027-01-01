@@ -11,7 +11,12 @@ from invoiceiq.worker.runner import run_pipeline
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["process_document_task", "export_reviews_task", "run_pipeline"]
+__all__ = [
+    "process_document_task",
+    "export_reviews_task",
+    "fetch_email_task",
+    "run_pipeline",
+]
 
 
 @celery_app.task(bind=True, max_retries=2, acks_late=True, name="invoiceiq.process_document")
@@ -68,3 +73,27 @@ def export_reviews_task(path: str = "data/real/review_corrections.jsonl") -> int
 
     logger.info("Wrote %d review corrections to %s", written, out_path)
     return written
+
+
+@celery_app.task(name="invoiceiq.fetch_email")
+def fetch_email_task(limit: int = 50, engine: str | None = None) -> dict:
+    """Poll the configured mailbox for invoice attachments.
+
+    Meant to be run on a beat schedule. Returns the report as a dict so the
+    result backend carries something worth reading, and never raises on a
+    missing configuration - an unconfigured mailbox is a deployment choice,
+    not a failure to retry.
+    """
+    from invoiceiq.mailbox import poll_once
+
+    try:
+        report = poll_once(engine=engine, limit=limit)
+    except RuntimeError as exc:
+        logger.info("Email ingestion is not configured: %s", exc)
+        return {"ingested": 0, "configured": False}
+
+    logger.info(
+        "Email ingestion: %d message(s), %d ingested, %d duplicate(s), %d rejected",
+        report.messages_seen, report.ingested, len(report.duplicates), len(report.rejected),
+    )
+    return {**report.as_dict(), "configured": True}

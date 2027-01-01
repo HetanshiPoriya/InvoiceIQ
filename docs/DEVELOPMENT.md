@@ -73,6 +73,7 @@ invoiceiq compare path/to/invoice.pdf
 invoiceiq validate-gstin 27AAPFU0939F1ZV
 invoiceiq vendors
 invoiceiq ask "how much did we spend on office supplies last month?"
+invoiceiq fetch-email          # needs INVOICEIQ_IMAP_* to be set
 ```
 
 ## Configuration

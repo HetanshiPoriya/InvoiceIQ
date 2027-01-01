@@ -1,0 +1,152 @@
+"""Rules-engine field extraction, including the defects a 160-document
+evaluation run exposed that a single-fixture test suite did not."""
+
+from __future__ import annotations
+
+import pytest
+
+from invoiceiq.engines.rules import (
+    AMOUNT_TOKEN_RE,
+    _looks_like_address,
+    _trim_at_column_gap,
+)
+from invoiceiq.postprocess.normalize import parse_amount
+
+
+@pytest.mark.parametrize(
+    ("token", "expected"),
+    [
+        ("-0.40", True),      # round-off is very often negative
+        ("(1,200.00)", True), # accounting negative
+        ("1200.00-", True),   # trailing minus, as several Indian packages print
+        ("1,23,456.50", True),
+        ("3304.00", True),
+        ("18%", False),
+        ("abc", False),
+        ("-", False),
+    ],
+)
+def test_amount_tokens_include_negatives(token, expected):
+    """Regression: without these the token is not seen as an amount at all, so
+    the extractor looks further down the page and takes the next row's figure."""
+    assert bool(AMOUNT_TOKEN_RE.match(token)) is expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("-0.40", "-0.40"),
+        ("(1,200.00)", "-1200.00"),
+        ("1200.00-", "-1200.00"),
+        ("Rs.3304/-", "3304.00"),  # Indian currency noise, not a negative
+    ],
+)
+def test_negative_amounts_parse_with_the_right_sign(raw, expected):
+    assert str(parse_amount(raw)) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("123 MG Road, Pune, Maharashtra - 411001", True),
+        ("413, Industrial Estate Phase II, Kanpur, Uttar Pradesh - 530148", True),
+        ("No. 45, Link Road", True),
+        ("Shree Ganesh Traders", False),
+        ("Apex Paper & Sons", False),
+        ("Prime Infotech Industries Pvt Ltd", False),
+    ],
+)
+def test_address_detection(text, expected):
+    """The supplier's address prints directly beneath its name and is longer
+    than it, so length alone must not decide which is the name."""
+    assert _looks_like_address(text) is expected
+
+
+def _word(text, x1, x2, y1=100, y2=125):
+    from invoiceiq.document import Word
+
+    return Word(text=text, bbox=[x1, y1, x2, y2])
+
+
+def test_column_gap_trim_cuts_at_the_second_column():
+    """Measured on rendered pages: gaps inside a phrase run 6-13px, gaps
+    between columns run 365-548px."""
+    words = [
+        _word("Krishna", 40, 110), _word("Kumar", 117, 180), _word("Marketing", 187, 280),
+        _word("Place", 828, 880), _word("of", 887, 900), _word("Supply:", 907, 980),
+    ]
+    assert [w.text for w in _trim_at_column_gap(words)] == ["Krishna", "Kumar", "Marketing"]
+
+
+def test_column_gap_trim_keeps_a_single_column_intact():
+    words = [_word("Shree", 40, 90), _word("Ganesh", 97, 160), _word("Traders", 167, 240)]
+    assert len(_trim_at_column_gap(words)) == 3
+
+
+def test_buyer_name_and_vendor_address_are_extracted(sample_pdf):
+    """Regression: both were in the schema, the exports and the review UI, and
+    scored F1 0.000 because nothing ever populated them."""
+    from invoiceiq.pipeline import process_document
+
+    result = process_document(sample_pdf)
+    assert result.normalized.buyer_name == "Acme Industries Private Limited"
+    assert result.normalized.vendor_address == "123 MG Road, Pune, Maharashtra - 411001"
+
+
+def test_a_bare_numeric_invoice_number_is_accepted(tmp_path):
+    """Small traders number invoices 1, 2, 3; requiring three characters
+    dropped them silently instead of flagging them."""
+    from pdf_builder import build_pdf
+
+    from invoiceiq.pipeline import process_document
+
+    lines = [
+        (40, 50, "SHREE GANESH TRADERS", 14),
+        (40, 70, "GSTIN: 27AAPFU0939F1ZV", 9),
+        (380, 50, "Invoice No: 43", 9),
+        (380, 64, "Date: 14-12-2026", 9),
+        (40, 150, "Bill To: Acme Industries Private Limited", 9),
+        (40, 200, "Description", 9),
+        (40, 225, "A4 Paper Ream 75 GSM", 9),
+        (505, 225, "2500.00", 9),
+        (360, 300, "Subtotal", 9),
+        (505, 300, "2500.00", 9),
+        (360, 330, "Grand Total", 10),
+        (505, 330, "2500.00", 10),
+    ]
+    result = process_document(build_pdf(lines, tmp_path / "short.pdf"))
+    assert result.normalized.invoice_number == "43"
+
+
+def test_round_off_is_read_with_its_sign(tmp_path):
+    """The defect chain this came from: an unparsed "-0.40" made the extractor
+    take the grand total as the round-off, and the solver then overwrote the
+    correct total with a fabricated one."""
+    from pdf_builder import build_pdf
+
+    from invoiceiq.pipeline import process_document
+
+    lines = [
+        (40, 50, "SHREE GANESH TRADERS", 14),
+        (40, 70, "GSTIN: 27AAPFU0939F1ZV", 9),
+        (380, 50, "Invoice No: SGT/2026/0142", 9),
+        (380, 64, "Date: 14-12-2026", 9),
+        (40, 150, "Bill To: Acme Industries Private Limited", 9),
+        (40, 200, "Description", 9),
+        (40, 225, "A4 Paper Ream 75 GSM", 9),
+        (505, 225, "2800.00", 9),
+        (360, 300, "Subtotal", 9),
+        (505, 300, "2800.00", 9),
+        (360, 315, "IGST 18%", 9),
+        (505, 315, "504.40", 9),
+        (360, 330, "Round Off", 9),
+        (505, 330, "-0.40", 9),
+        (360, 350, "Grand Total", 10),
+        (505, 350, "3304.00", 10),
+    ]
+    result = process_document(build_pdf(lines, tmp_path / "roundoff.pdf"))
+
+    assert str(result.normalized.round_off) == "-0.40"
+    assert str(result.normalized.total) == "3304.00"
+    # The correct total must survive: nothing should have been "corrected".
+    assert [c.field for c in result.corrections if c.field == "total"] == []

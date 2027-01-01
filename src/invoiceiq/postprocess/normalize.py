@@ -55,7 +55,14 @@ def parse_amount(raw: str | None) -> Decimal | None:
         return None
     text = CURRENCY_NOISE.sub("", str(raw)).strip()
     text = TRAILING_CR_DR.sub("", text)
-    negative = text.startswith("(") and text.endswith(")") or text.lstrip().startswith("-")
+    stripped = text.strip()
+    negative = (
+        (stripped.startswith("(") and stripped.endswith(")"))
+        or stripped.startswith("-")
+        # Trailing minus is the accounting convention for a credit, and several
+        # Indian billing packages print round-off and discounts that way.
+        or stripped.endswith("-")
+    )
     text = AMOUNT_CHARS.sub("", text).translate(DIGIT_FIXES)
     text = text.replace("(", "").replace(")", "").replace("+", "").replace("-", "")
     if not text:

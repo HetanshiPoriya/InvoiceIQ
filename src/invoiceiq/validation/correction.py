@@ -134,16 +134,30 @@ def _arithmetic_error(invoice: NormalizedInvoice) -> Decimal:
     return error
 
 
-def _is_plausible(invoice: NormalizedInvoice) -> bool:
+def _is_plausible(invoice: NormalizedInvoice, config: GstConfig | None = None) -> bool:
     """Reject arithmetically valid but nonsensical invoices.
 
     An invoice cannot have a negative taxable value or total, and the total
     cannot be less than the taxable value once tax has been added (a discount
     is already netted off the subtotal by the time the total is computed).
+
+    Round-off is bounded, and checking it here matters more than it looks. It
+    is the one amount on an invoice with a hard limit - it exists to absorb
+    sub-rupee rounding, so it is never more than a rupee or so either way. A
+    misread round-off that is actually the grand total from the row below
+    otherwise lets the solver "prove" that the real total is wrong and
+    overwrite a correctly read value with a fabricated one. Bounding it here
+    makes the solver reject that whole branch instead, leaving the real total
+    alone and the bad round-off to be flagged by ``ROUND_OFF_TOO_LARGE``.
     """
+    config = config or get_gst_config()
     for field_name in ("subtotal", "total", "cgst", "sgst", "igst", "cess"):
         value = getattr(invoice, field_name, None)
         if value is not None and value < ZERO:
+            return False
+    if invoice.round_off is not None:
+        limit = config.tol("round_off") + Decimal("1")
+        if abs(invoice.round_off) > limit:
             return False
     if invoice.subtotal is not None and invoice.total is not None:
         discount = invoice.discount or ZERO
@@ -209,7 +223,7 @@ def solve_amounts(
         assignment = dict(zip(names, combo, strict=True))
         for name, value in assignment.items():
             setattr(trial, name, value)
-        if not _is_plausible(trial):
+        if not _is_plausible(trial, config):
             continue
         error = _arithmetic_error(trial)
         changes = changed_count(assignment)

@@ -106,6 +106,7 @@ mistakes.
 | `invoiceiq/categorize.py` | Expense category from the HSN/SAC code, then the description |
 | `invoiceiq/vendors.py` | Vendor memory: profiles learned from accepted invoices |
 | `invoiceiq/ask.py` | Plain-English questions parsed into database queries |
+| `invoiceiq/mailbox.py` | Email ingestion behind a `Mailbox` protocol (IMAP, or a fake) |
 | `invoiceiq/scoring.py` | confidence, status, precision/coverage curve |
 | `invoiceiq/export/` | Excel, CSV, Tally, JSON |
 | `invoiceiq/api/` | FastAPI routes and schemas |

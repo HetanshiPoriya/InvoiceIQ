@@ -362,13 +362,23 @@ def render_html(invoice: GeneratedInvoice, template_name: str, theme: dict[str, 
     return template.render(inv=context, css=theme_css(base_css, theme))
 
 
+class RendererUnavailable(RuntimeError):
+    """WeasyPrint cannot be used in this environment."""
+
+
 def html_to_pdf(html: str, path: Path) -> None:
+    """Render the HTML template with WeasyPrint.
+
+    ``OSError`` is caught as well as ``ImportError`` on purpose: installing the
+    wheel without GTK is the common case on Windows and on slim containers, and
+    it fails when the module is imported, not when it is installed. Treating
+    that as "not available" rather than letting it escape is the difference
+    between falling back and losing the whole corpus.
+    """
     try:
         from weasyprint import HTML
-    except ImportError as exc:  # pragma: no cover - optional extra
-        raise ImportError(
-            "PDF rendering needs WeasyPrint: pip install 'invoiceiq[synth]'"
-        ) from exc
+    except (ImportError, OSError) as exc:  # pragma: no cover - environment-dependent
+        raise RendererUnavailable(str(exc)) from exc
     HTML(string=html, base_url=str(TEMPLATE_DIR)).write_pdf(str(path))
 
 
@@ -388,6 +398,7 @@ def generate(
     the same source as the pixels, with no human in the loop.
     """
     sys.path.insert(0, str(Path(__file__).parent))
+    from simple_pdf import write_invoice_pdf  # noqa: PLC0415 - local module
     from themes import THEMES  # noqa: PLC0415 - local module
 
     rng = random.Random(seed)
@@ -397,7 +408,8 @@ def generate(
         (out_dir / "pdf").mkdir(parents=True, exist_ok=True)
 
     records: list[dict[str, Any]] = []
-    pdf_failures = 0
+    use_weasyprint = render_pdf
+    fallback_reason = ""
 
     for i in range(start_index, start_index + count):
         invoice = make_invoice(rng, i)
@@ -415,13 +427,22 @@ def generate(
         record["html_path"] = f"html/{document_id}.html"
 
         if render_pdf:
-            try:
-                pdf_path = out_dir / "pdf" / f"{document_id}.pdf"
-                html_to_pdf(html, pdf_path)
+            pdf_path = out_dir / "pdf" / f"{document_id}.pdf"
+            if use_weasyprint:
+                try:
+                    html_to_pdf(html, pdf_path)
+                    record["pdf_path"] = f"pdf/{document_id}.pdf"
+                    record["renderer"] = "weasyprint"
+                except RendererUnavailable as exc:
+                    use_weasyprint = False  # report once, then fall back
+                    fallback_reason = str(exc)
+            if not use_weasyprint:
+                # Standard-library renderer: a real text layer, no GTK needed,
+                # so the corpus and the evaluation that reads it stay
+                # reproducible on any machine.
+                write_invoice_pdf(record, pdf_path, layout=invoice.template)
                 record["pdf_path"] = f"pdf/{document_id}.pdf"
-            except ImportError:
-                render_pdf = False  # report once, keep generating HTML + labels
-                pdf_failures += 1
+                record["renderer"] = "builtin"
 
         records.append(record)
 
@@ -429,10 +450,12 @@ def generate(
         for record in records:
             fh.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
 
-    if pdf_failures:
+    if render_pdf and not use_weasyprint:
         print(
-            "WeasyPrint is not installed: wrote HTML and labels only. "
-            "Install with: pip install 'invoiceiq[synth]'",
+            f"WeasyPrint unavailable ({fallback_reason.splitlines()[0] if fallback_reason else 'not installed'}); "
+            "used the built-in renderer. PDFs carry a real text layer and are "
+            "fine for extraction; install 'invoiceiq[synth]' for styled pages "
+            "worth rasterising for OCR.",
             file=sys.stderr,
         )
     return records
