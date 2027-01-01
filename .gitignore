@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Environment
+.env
+.env.local
+
+# Data: never commit invoices (real or generated). See docs/PRIVACY.md
+data/**
+!data/**/.gitkeep
+!data/README.md
+
+# Model weights (downloaded or fine-tuned)
+models/**
+!models/.gitkeep
+!models/README.md
+
+# Experiment tracking / run artefacts
+mlruns/
+runs/
+results/
+*.ckpt
+*.safetensors
+
+# Local storage of uploaded documents
+storage/
+*.db
+*.sqlite3
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# The project brief this repo was built from (kept locally)
+Invoice_Receipt_Extraction_Project.md

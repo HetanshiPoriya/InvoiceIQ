@@ -1,0 +1,40 @@
+# Field inventory. One source of truth for:
+#   - the BIO label set used by LayoutLMv3 (token classification)
+#   - the special tokens used by Donut (image -> JSON generation)
+#   - the review UI field order and colours
+
+# Header fields: one value per document.
+header_fields:
+  - { name: vendor_name,      label: VENDOR_NAME,      multiword: true,  colour: "#2563eb" }
+  - { name: vendor_gstin,     label: VENDOR_GSTIN,     multiword: true,  colour: "#1d4ed8" }
+  - { name: vendor_address,   label: VENDOR_ADDRESS,   multiword: true,  colour: "#60a5fa" }
+  - { name: buyer_name,       label: BUYER_NAME,       multiword: true,  colour: "#7c3aed" }
+  - { name: buyer_gstin,      label: BUYER_GSTIN,      multiword: true,  colour: "#9333ea" }
+  - { name: invoice_number,   label: INVOICE_NO,       multiword: true,  colour: "#db2777" }
+  - { name: invoice_date,     label: INVOICE_DATE,     multiword: true,  colour: "#e11d48" }
+  - { name: place_of_supply,  label: PLACE_OF_SUPPLY,  multiword: true,  colour: "#f59e0b" }
+  - { name: subtotal,         label: SUBTOTAL,         multiword: false, colour: "#0d9488" }
+  - { name: discount,         label: DISCOUNT,         multiword: false, colour: "#14b8a6" }
+  - { name: cgst,             label: CGST,             multiword: false, colour: "#059669" }
+  - { name: sgst,             label: SGST,             multiword: false, colour: "#10b981" }
+  - { name: igst,             label: IGST,             multiword: false, colour: "#34d399" }
+  - { name: cess,             label: CESS,             multiword: false, colour: "#6ee7b7" }
+  - { name: round_off,        label: ROUND_OFF,        multiword: false, colour: "#a3a3a3" }
+  - { name: total,            label: TOTAL,            multiword: false, colour: "#16a34a" }
+  - { name: amount_in_words,  label: AMOUNT_WORDS,     multiword: true,  colour: "#737373" }
+
+# Line-item fields: repeated, grouped into rows by vertical position.
+item_fields:
+  - { name: description, label: ITEM_DESC,   multiword: true,  colour: "#0ea5e9" }
+  - { name: hsn_sac,     label: ITEM_HSN,    multiword: false, colour: "#38bdf8" }
+  - { name: quantity,    label: ITEM_QTY,    multiword: false, colour: "#818cf8" }
+  - { name: unit_price,  label: ITEM_PRICE,  multiword: false, colour: "#a78bfa" }
+  - { name: tax_rate,    label: ITEM_RATE,   multiword: false, colour: "#c084fc" }
+  - { name: amount,      label: ITEM_AMOUNT, multiword: false, colour: "#f472b6" }
+
+# Fields that must be present and confident for a document to be auto-approved.
+key_fields: [vendor_gstin, invoice_number, invoice_date, total]
+
+# Fields normalised as money (Decimal) / dates.
+money_fields: [subtotal, discount, cgst, sgst, igst, cess, round_off, total]
+date_fields: [invoice_date, due_date]

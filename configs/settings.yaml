@@ -1,0 +1,32 @@
+# Runtime settings. Every value can be overridden by an INVOICEIQ_* env var
+# (see .env.example) - env wins over this file.
+
+engine: rules              # rules | layoutlmv3 | donut | vlm
+ocr_engine: paddle         # paddle | tesseract | doctr
+
+thresholds:
+  auto_approve: 0.90       # tune on the validation set; see docs/EVALUATION.md
+  field_review: 0.70       # fields below this are highlighted in the review UI
+  vlm_fallback: 0.50       # below this, optionally re-run with the VLM engine
+
+ingest:
+  render_dpi: 200
+  max_pages: 20
+  max_file_mb: 20
+  digital_text_min_words: 10   # more words than this => trust the PDF text layer
+
+preprocess:
+  enabled: true
+  detect_page: true            # perspective-correct phone photos
+  deskew: true
+  denoise: true
+  clahe: true
+  min_page_area_ratio: 0.30    # a detected quad must cover this much of the frame
+
+extraction:
+  max_seq_length: 512
+  window_stride: 128           # sliding window overlap for long pages
+
+vlm:
+  model: claude-sonnet-5-6
+  max_retries: 1
