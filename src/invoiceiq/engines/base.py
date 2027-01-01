@@ -24,11 +24,12 @@ class ExtractionEngine(ABC):
     def extract(self, pages: list[Page]) -> InvoiceExtraction:
         """Extract fields from an already-loaded, already-OCR'd document."""
 
-    def warmup(self) -> None:
+    def warmup(self) -> None:  # noqa: B027 - an optional hook, not abstract
         """Load weights ahead of the first request.
 
         Celery workers call this at startup: model loading takes seconds and
-        must not be paid inside a task.
+        must not be paid inside a task. Engines with nothing to load (the rules
+        baseline) correctly inherit this no-op, so it must not be abstract.
         """
 
     @property

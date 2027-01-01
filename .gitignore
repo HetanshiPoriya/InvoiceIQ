@@ -17,15 +17,19 @@ htmlcov/
 .env
 .env.local
 
-# Data: never commit invoices (real or generated). See docs/PRIVACY.md
+# Data: never commit invoices, real or generated. See docs/PRIVACY.md
+# The subdirectories must be re-included explicitly: a negation cannot rescue a
+# file inside a directory that is itself excluded, so `!data/*/` comes first.
 data/**
-!data/**/.gitkeep
 !data/README.md
+!data/*/
+!data/*/.gitkeep
 
-# Model weights (downloaded or fine-tuned)
+# Model weights, downloaded or fine-tuned: hundreds of megabytes, and git is
+# the wrong tool for them. Published to the Hugging Face Hub instead.
 models/**
-!models/.gitkeep
 !models/README.md
+!models/.gitkeep
 
 # Experiment tracking / run artefacts
 mlruns/

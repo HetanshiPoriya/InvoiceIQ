@@ -69,38 +69,45 @@ def group_entities(
         probs = [1.0] * len(words)
     entities: list[Entity] = []
     current: Entity | None = None
-    gap = 0
+    # Words tagged O while an entity is open: kept aside, and folded in only if
+    # the entity turns out to continue past them.
+    bridged: list[tuple[Word, float]] = []
+
+    def close() -> None:
+        nonlocal current, bridged
+        if current is not None:
+            entities.append(current)
+        current = None
+        bridged = []
 
     for word, tag, prob in zip(words, tags, probs, strict=False):
         label = _bare(tag)
 
         if tag.startswith("B-"):
-            if current is not None:
-                entities.append(current)
+            close()
             current = Entity(label=label, words=[word], probs=[prob])
-            gap = 0
         elif tag.startswith("I-"):
             if current is not None and current.label == label:
+                for bridged_word, bridged_prob in bridged:
+                    current.words.append(bridged_word)
+                    current.probs.append(bridged_prob)
+                bridged = []
                 current.words.append(word)
                 current.probs.append(prob)
-                gap = 0
             else:
                 # I- without a matching B-: treat it as the start of an entity
                 # rather than dropping a word the model was confident about.
-                if current is not None:
-                    entities.append(current)
+                close()
                 current = Entity(label=label, words=[word], probs=[prob])
-                gap = 0
         else:  # "O"
-            if current is not None:
-                gap += 1
-                if gap > bridge_gap:
-                    entities.append(current)
-                    current = None
-                    gap = 0
+            if current is None:
+                continue
+            if len(bridged) >= bridge_gap:
+                close()
+            else:
+                bridged.append((word, prob))
 
-    if current is not None:
-        entities.append(current)
+    close()
     return entities
 
 

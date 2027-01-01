@@ -1,0 +1,67 @@
+# Privacy and security
+
+Invoices are not neutral test data. They contain business relationships, prices,
+addresses, phone numbers and tax identifiers belonging to real people and real
+companies. This page is the contract this project holds itself to.
+
+## Data handling
+
+- **Only use invoices you are entitled to use**: your own bills, public samples,
+  synthetic invoices, or invoices shared with explicit permission.
+- **Anonymise individuals** - names, phone numbers, personal addresses - before
+  labelling or sharing anything.
+- **Real invoices are never committed.** `data/` is gitignored in its entirety,
+  with only `.gitkeep` files and a README tracked. Check `git status` before
+  every commit.
+- **Any public demo uses synthetic invoices only.**
+
+## Uploads
+
+- File type is determined by **magic bytes**, never by the filename. An uploaded
+  name is attacker-controlled; the first bytes of the file are not.
+- Size and page count are capped (`configs/settings.yaml`).
+- Files are stored under a **random document id**, never the user's filename - a
+  name containing path separators is how a service ends up writing outside its
+  own directory. `LocalStorage` rejects any id that is not a plain identifier,
+  and there is a test for it.
+- **EXIF is stripped** from photos after the orientation tag has been honoured.
+  Phone pictures carry GPS coordinates; an invoice photo should not leak where
+  it was taken.
+
+## Deletion
+
+`DELETE /documents/{id}` removes the database rows (cascading to line items,
+issues and reviews), the stored source file and every rendered page image. It is
+real deletion, not a flag - a delete endpoint that promised more than it did
+would be the worst kind of bug in this system.
+
+## External APIs
+
+The VLM engine sends the document image to a third-party API. That means **the
+invoice leaves the machine**.
+
+- Send only synthetic or public invoices there. Never a real business document
+  without the owner's permission.
+- The engine is off by default and requires `ANTHROPIC_API_KEY` to be set
+  deliberately.
+- Report latency *and* cost *and* the privacy trade-off alongside its accuracy -
+  a comparison that only reports accuracy is not an honest comparison.
+
+## Model and dataset licences
+
+- **`microsoft/layoutlmv3-base` is CC BY-NC-SA 4.0: non-commercial.** Any
+  checkpoint fine-tuned from it inherits that restriction. Fine for a learning
+  project; for commercial use, train **LiLT** or **Donut** (MIT) instead. This
+  is stated in the model card the training script writes, too.
+- **Donut** (`naver-clova-ix/donut-base`) is MIT.
+- **SROIE**, **CORD** and **FUNSD** each carry their own licence. They are
+  downloaded on request by `scripts/download_datasets.py` and never vendored
+  into this repository.
+
+## What this system must not be used for
+
+Extraction output is **not** tax advice and must not be filed unreviewed.
+Input tax credit claimed on a misread invoice is a compliance problem, which is
+precisely why every document either passes every validation rule or goes to a
+human. Treat `AUTO_APPROVED` as "no human looked at this", not as "this is
+certainly correct".

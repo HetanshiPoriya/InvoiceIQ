@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      # Deliberately the light install: no PyTorch, no PaddleOCR, no WeasyPrint.
+      # The whole suite must pass without them, which is what keeps the optional
+      # extras genuinely optional.
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[pdf,cv,app,dev]"
+
+      - name: Lint
+        run: ruff check src tests synth training evaluation app scripts
+
+      - name: Test
+        run: pytest -q
+
+  synthetic-data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[pdf,cv,synth,dev]"
+
+      # The generator and the validator must agree. A disagreement means one of
+      # them is wrong, and finding that out here is far cheaper than finding it
+      # after training a model on the output.
+      - name: Generated invoices must satisfy every validation rule
+        run: python synth/generate.py --count 300 --no-pdf --validate --out /tmp/synthetic
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

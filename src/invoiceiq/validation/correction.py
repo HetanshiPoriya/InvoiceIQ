@@ -134,6 +134,24 @@ def _arithmetic_error(invoice: NormalizedInvoice) -> Decimal:
     return error
 
 
+def _is_plausible(invoice: NormalizedInvoice) -> bool:
+    """Reject arithmetically valid but nonsensical invoices.
+
+    An invoice cannot have a negative taxable value or total, and the total
+    cannot be less than the taxable value once tax has been added (a discount
+    is already netted off the subtotal by the time the total is computed).
+    """
+    for field_name in ("subtotal", "total", "cgst", "sgst", "igst", "cess"):
+        value = getattr(invoice, field_name, None)
+        if value is not None and value < ZERO:
+            return False
+    if invoice.subtotal is not None and invoice.total is not None:
+        discount = invoice.discount or ZERO
+        if invoice.total + discount + Decimal("1") < invoice.subtotal:
+            return False
+    return True
+
+
 def solve_amounts(
     extraction: InvoiceExtraction,
     invoice: NormalizedInvoice,
@@ -154,22 +172,36 @@ def solve_amounts(
     fields = [name for name in CORRECTABLE if getattr(extraction, name, None) is not None]
     options = {name: _candidate_values(name, extraction, candidates) for name in fields}
 
-    # Derive a missing/mismatched total from the components, and vice versa.
+    # Derive a missing or mismatched total from the components, and vice versa.
     derived_total = expected_total(invoice)
     if derived_total is not None and derived_total not in options.get("total", []):
         options.setdefault("total", []).append(derived_total)
-    if invoice.total is not None:
+    if invoice.total is not None and invoice.total > ZERO:
         derived_subtotal = invoice.total - invoice.tax_total + (invoice.discount or ZERO) - (
             invoice.round_off or ZERO
         )
-        if derived_subtotal not in options.get("subtotal", []):
+        if derived_subtotal > ZERO and derived_subtotal not in options.get("subtotal", []):
             options.setdefault("subtotal", []).append(derived_subtotal)
+
+    # Drop impossible candidates. Without this the search happily "solves" the
+    # arithmetic with a negative subtotal - consistent, and obvious nonsense.
+    options = {
+        name: [v for v in values if v is None or v >= ZERO] for name, values in options.items()
+    }
 
     names = [n for n in options if len(options[n]) > 1]
     if not names:
         return []
 
+    def changed_count(assignment: dict[str, Decimal | None]) -> int:
+        return sum(
+            1
+            for name, value in assignment.items()
+            if value != _candidate_values(name, extraction, candidates)[0]
+        )
+
     best_error = baseline_error
+    best_changes = len(names) + 1
     best_assignment: dict[str, Decimal | None] | None = None
 
     for combo in product(*(options[name] for name in names)):
@@ -177,9 +209,14 @@ def solve_amounts(
         assignment = dict(zip(names, combo, strict=True))
         for name, value in assignment.items():
             setattr(trial, name, value)
+        if not _is_plausible(trial):
+            continue
         error = _arithmetic_error(trial)
-        if error < best_error:
-            best_error, best_assignment = error, assignment
+        changes = changed_count(assignment)
+        # Fewest edits wins among equally consistent solutions: one misread
+        # field is far likelier than three.
+        if (error, changes) < (best_error, best_changes):
+            best_error, best_changes, best_assignment = error, changes, assignment
 
     if best_assignment is None or best_error > config.tol("total"):
         return []  # no combination makes the invoice consistent

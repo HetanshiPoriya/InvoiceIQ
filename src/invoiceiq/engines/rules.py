@@ -230,13 +230,16 @@ class RulesEngine(ExtractionEngine):
                 page=line[0].page,
                 source=Source.RULE,
             )
-            if "due" in lowered and due_date is None:
-                due_date = field
-            elif invoice_date is None or (
+            if "due" in lowered:
+                if due_date is None:
+                    due_date = field
+                continue  # a due date is never the invoice date
+            # Take the first date found, but let an explicitly labelled "Date:"
+            # line override an earlier unlabelled one.
+            if invoice_date is None or (
                 "date" in lowered and invoice_date.confidence < self.ANCHOR_CONFIDENCE
             ):
-                if "due" not in lowered:
-                    invoice_date = field
+                invoice_date = field
 
         if invoice_date is not None:
             extraction.invoice_date = invoice_date
