@@ -172,7 +172,7 @@ def _gstin_attribution(tmp_path, lines):
 
 
 VENDOR = "27AAPFU0939F1ZV"
-BUYER = "29AABCU9603R1ZM"
+BUYER = "29AABCU9603R1ZJ"
 
 
 def test_place_of_supply_above_the_gstin_does_not_steal_it(tmp_path):

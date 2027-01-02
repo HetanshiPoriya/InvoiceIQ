@@ -102,6 +102,18 @@ the layout dropped header F1 to 0.991 and named the remaining field
 (`vendor_address`, recall 0.800 - exactly the 80 two-up documents), which is
 the whole point of having a corpus that can fail.
 
+A blind spot the generator still has: **every synthetic invoice is one page.**
+`simple_pdf.write_pdf` writes a single page and the Jinja2 templates fit on
+one, so nothing in the corpus has a second page - and page coordinates restart
+at the top of each one. Three separate assumptions were wrong at once: lines
+were grouped by vertical centre with no page term, so page two's item rows were
+interleaved word by word with the supplier's name on page one; the item table's
+bounding box was computed across the whole document, so one page's y-range also
+selected whatever sat in that band on the next; and a continuation note inside
+the table's box was read as a line item. `tests/test_multipage.py` builds a
+two-page invoice with pypdfium2 and covers all three, but the generator itself
+still cannot produce one.
+
 ### The generator checks itself against the validator
 
 ```bash

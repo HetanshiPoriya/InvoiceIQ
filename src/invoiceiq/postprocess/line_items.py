@@ -193,6 +193,73 @@ def table_columns(words: list[Word]) -> list[int]:
     return sorted(w.bbox[0] for w in header)
 
 
+#: Header words that name the description column, longest-first so
+#: "description of goods" is not matched as "goods" in another column.
+DESCRIPTION_KEYWORDS: tuple[str, ...] = (
+    "description",
+    "particulars",
+    "goods",
+    "product",
+    "item",
+)
+
+
+def table_column_groups(words: list[Word]) -> list[list[Word]]:
+    """The header row's words, grouped into the columns they actually form.
+
+    A column heading is often several words ("Description of Goods", "HSN/SAC
+    Code"), so one word per column is wrong: it puts a boundary in the middle
+    of a heading. Grouping on the measured inter-column gap keeps each heading
+    whole.
+    """
+    from invoiceiq.ocr.reading_order import split_into_columns
+
+    found = find_table_header(words)
+    if found is None:
+        return []
+    _, header, _ = found
+    return split_into_columns(header)
+
+
+def description_span(words: list[Word]) -> tuple[float, float] | None:
+    """Horizontal span of the description column, from its own heading.
+
+    The description is not simply "everything left of the second column": a
+    great many invoices - including this project's own HTML templates - print a
+    serial-number column first, and taking everything left of column two then
+    returned the row number as the description and left the product name to be
+    parsed as numbers. Find the heading that names the column and run to the
+    next heading along.
+
+    ``None`` when no heading names it, which leaves the caller's older
+    second-column rule in place.
+    """
+    groups = table_column_groups(words)
+    if not groups:
+        return None
+    for index, group in enumerate(groups):
+        text = " ".join(w.text.lower() for w in group)
+        if not any(keyword in text for keyword in DESCRIPTION_KEYWORDS):
+            continue
+        # Start at the heading word itself, not at the group's left edge. A
+        # narrow serial column ("#", "Sr No") sits close enough to the
+        # description heading to be grouped with it, and starting at the group
+        # would carry the row number into every description.
+        heading = next(
+            (
+                w
+                for w in group
+                if any(keyword in w.text.lower() for keyword in DESCRIPTION_KEYWORDS)
+            ),
+            group[0],
+        )
+        start = float(heading.bbox[0])
+        if index + 1 < len(groups):
+            return start, float(min(w.bbox[0] for w in groups[index + 1]))
+        return start, float("inf")
+    return None
+
+
 def table_region(
     words: list[Word], header_keywords: tuple[str, ...] = HEADER_KEYWORDS
 ) -> list[int] | None:

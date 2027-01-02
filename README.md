@@ -294,7 +294,7 @@ score after each stage; the ablation is more interesting than the final number.
 make test
 ```
 
-456 tests, no network, no GPU, no model weights required. They cover GSTIN
+463 tests, no network, no GPU, no model weights required. They cover GSTIN
 checksums and repair, amount and date parsing (Indian grouping, currency noise,
 O/0 confusion, day-first dates), lakh/crore amount-in-words in both directions,
 every GST rule, the correction solver, BIO decoding including the malformed
@@ -307,7 +307,9 @@ layouts, page-cap truncation being reported rather than silent, HSN-based catego
 `2026-13` cannot take the endpoint down), email
 ingestion against an in-memory mailbox (including that a `../../etc/passwd.pdf`
 attachment cannot escape the storage directory), all five synthetic layouts (including that the supplier and the recipient are
-told apart in a two-up header, in both column orders)
+told apart in a two-up header, in both column orders), multi-page invoices
+(pages not laid on top of one another, a table continuing onto page two, totals
+on the last page, and a continuation note not becoming a line item)
 end to end, BIO label derivation (including that every field really is
 locatable in the text layer), Donut target sequences, the augmentation presets
 (including that rotation fills margins white rather than black), every

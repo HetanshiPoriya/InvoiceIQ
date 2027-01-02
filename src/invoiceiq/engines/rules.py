@@ -17,8 +17,8 @@ import re
 
 from invoiceiq.document import Page, Word
 from invoiceiq.engines.base import ExtractionEngine
-from invoiceiq.ocr.reading_order import group_into_lines, line_text
-from invoiceiq.postprocess.line_items import table_columns, table_region
+from invoiceiq.ocr.reading_order import group_into_lines, line_text, split_into_columns
+from invoiceiq.postprocess.line_items import description_span, table_columns, table_region
 from invoiceiq.postprocess.normalize import GSTIN_PATTERN, parse_amount
 from invoiceiq.schema import ExtractedField, InvoiceExtraction, LineItem, Source, union_box
 
@@ -47,7 +47,12 @@ DATE_RE = re.compile(
 #: "(1,200.00)" or "1,200.00-" depending on the accounting package. Without
 #: these, the token is not recognised as an amount at all, the extractor looks
 #: further down the page, and picks up the next row's figure instead.
-AMOUNT_TOKEN_RE = re.compile(r"^\(?-?[\u20b9]?-?[\d,]+(?:\.\d{1,2})?-?\)?$")
+#: Three decimals, not two: money carries two, but the GST rules allow three on
+#: a quantity and Indian invoices print them ("10.000 NOS"). This is token
+#: *detection*, so being generous costs nothing - parse_amount still decides
+#: what the value is. Every synthetic invoice prints an integer quantity with a
+#: unit ("6 Pcs"), so the corpus never exercised the decimal form.
+AMOUNT_TOKEN_RE = re.compile(r"^\(?-?[\u20b9]?-?[\d,]+(?:\.\d{1,3})?-?\)?$")
 HSN_RE = re.compile(r"^\d{4,8}$")
 PERCENT_RE = re.compile(r"^(\d{1,2}(?:\.\d{1,2})?)\s*%?$")
 
@@ -69,7 +74,23 @@ AMOUNT_ANCHORS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("grand total", "total amount", "net amount", "amount payable", "invoice total", "total"),
     ),
 )
-STOP_LINE_KEYWORDS = ("sub total", "subtotal", "taxable", "total", "cgst", "sgst", "igst")
+STOP_LINE_KEYWORDS = (
+    "sub total",
+    "subtotal",
+    "taxable",
+    "total",
+    "cgst",
+    "sgst",
+    "igst",
+    # A multi-page invoice prints a continuation note under the last row of the
+    # page. It sits inside the table's bounding box, and "page 2 of 2" is two
+    # amount-shaped tokens, so it was being read as a line item worth 2.00.
+    "continued on page",
+    "continued overleaf",
+    "carried forward",
+    "brought forward",
+    "contd.",
+)
 #: Lines describing the *recipient* must never be mistaken for the supplier.
 BUYER_LINE_KEYWORDS = (
     "bill to",
@@ -201,29 +222,6 @@ def _trim_at_metadata(line: list[Word]) -> list[Word]:
             return []  # the line *starts* with metadata: not a business name
         kept.append(word)
     return kept
-
-
-def _split_at_column_gaps(words: list[Word]) -> list[list[Word]]:
-    """Split one visual line into its columns, on the same measured gap.
-
-    ``_trim_at_column_gap`` keeps only the first column; this keeps all of
-    them, which is what attributing a two-up header needs.
-    """
-    if len(words) < 2:
-        return [list(words)] if words else []
-    gaps = [words[i + 1].bbox[0] - words[i].bbox[2] for i in range(len(words) - 1)]
-    heights = [w.bbox[3] - w.bbox[1] for w in words] or [1]
-    line_height = sorted(heights)[len(heights) // 2]
-    ordinary = sorted(g for g in gaps if g > 0)
-    median_gap = ordinary[len(ordinary) // 2] if ordinary else 0
-    threshold = max(3 * median_gap, 2.5 * line_height, 12)
-
-    groups: list[list[Word]] = [[words[0]]]
-    for index, gap in enumerate(gaps):
-        if gap > threshold:
-            groups.append([])
-        groups[-1].append(words[index + 1])
-    return groups
 
 
 def _trim_at_column_gap(words: list[Word]) -> list[Word]:
@@ -413,7 +411,7 @@ class RulesEngine(ExtractionEngine):
             # the full-width behaviour rather than guessing a boundary.
             return None
 
-        groups = _split_at_column_gaps(line)
+        groups = split_into_columns(line)
         if len(groups) < 2:
             return None  # a single column: the heading spans the line
 
@@ -802,15 +800,31 @@ class RulesEngine(ExtractionEngine):
         Columns are inferred per row from token shape - HSN codes are 4-8
         digits, percentages end in %, the rightmost amount is the line amount -
         which is exactly the brittleness a layout model removes.
+
+        Done one page at a time. The table's bounding box is a y-range, and page
+        coordinates restart at the top of every page, so one box computed over a
+        whole document also selected whatever sat in that band on every later
+        page. A table continuing onto page two needs its own header row found
+        there anyway, which is what real continuation pages print.
         """
-        region = table_region(all_words)
+        items: list[LineItem] = []
+        for page in pages:
+            items.extend(self._line_items_on_page(page.words or []))
+        return [i for i in items if not i.is_empty]
+
+    def _line_items_on_page(self, page_words: list[Word]) -> list[LineItem]:
+        if not page_words:
+            return []
+        region = table_region(page_words)
         if region is None:
             return []
         x1, y1, x2, y2 = region
-        columns = table_columns(all_words)
-        # Everything left of the second column header is description text.
+        columns = table_columns(page_words)
+        # Prefer the description column's own heading; fall back to "everything
+        # left of the second column" only when no heading names it.
+        description_bounds = description_span(page_words)
         description_limit = columns[1] if len(columns) > 1 else None
-        body = [w for w in all_words if y1 < w.cy <= y2 and x1 - 5 <= w.cx <= x2 + 5]
+        body = [w for w in page_words if y1 < w.cy <= y2 and x1 - 5 <= w.cx <= x2 + 5]
         items: list[LineItem] = []
 
         for line in group_into_lines(body):
@@ -822,12 +836,24 @@ class RulesEngine(ExtractionEngine):
             if not amounts:
                 continue
 
+            # A product name legitimately contains numbers - "A4 Paper Ream 75
+            # GSM" - and those were being counted among the row's figures, so
+            # the 75 came back as the quantity. The figures are whatever sits in
+            # the columns to the right of the description.
+            if description_bounds is not None:
+                beyond = [w for w in amounts if w.cx >= description_bounds[1]]
+                if beyond:
+                    amounts = beyond
+
             hsn = next((w for w in line if HSN_RE.match(w.text)), None)
 
             # The description is everything to the LEFT of the second column,
             # not every non-numeric token: filtering by token shape alone drops
             # the "75" out of "A4 Paper Ream 75 GSM".
-            if description_limit is not None:
+            if description_bounds is not None:
+                low, high = description_bounds
+                description_words = [w for w in line if low - 5 <= w.cx < high]
+            elif description_limit is not None:
                 description_words = [w for w in line if w.cx < description_limit]
             else:
                 column_words = [
@@ -866,4 +892,4 @@ class RulesEngine(ExtractionEngine):
                 )
             )
 
-        return [i for i in items if not i.is_empty]
+        return items
