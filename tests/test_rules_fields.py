@@ -235,3 +235,97 @@ def test_place_of_supply_inside_a_bill_to_block_does_not_break_it(tmp_path):
 
     assert vendor == VENDOR
     assert buyer == BUYER
+
+
+# --- two-column headers ---------------------------------------------------
+#
+# A great many invoices print the supplier top-left and "Bill To" top-right,
+# which puts the heading on the same visual *line* as the supplier's name and
+# both GSTINs on one line below it. Tracking buyer blocks by line alone then
+# marked every GSTIN on those lines as the recipient's: the supplier's GSTIN
+# was lost, vendor_name picked up a line item, and buyer_name came back empty.
+# None of the four synthetic templates is two-up, so the corpus read 1.000.
+
+VENDOR_NAME = "APEX PAPER AND SONS"
+BUYER_NAME = "Zenith Retail Private Limited"
+VENDOR_ADDRESS = "12 Industrial Estate, Pune 411001"
+_TAIL = [
+    (40, 130, "Invoice No: AP/2026-27/0042", 9),
+    (40, 146, "Date: 18-Jan-2026", 9),
+    (40, 200, "A4 Paper Ream 75 GSM", 9),
+    (505, 200, "2500.00", 9),
+    (360, 260, "Subtotal", 9),
+    (505, 260, "2500.00", 9),
+    (360, 312, "Grand Total", 10),
+    (505, 312, "2950.00", 10),
+]
+
+HEADER_LAYOUTS = {
+    # supplier left, "Bill To" right - the common two-up header
+    "buyer_right": [
+        (40, 50, VENDOR_NAME, 13),
+        (330, 50, "Bill To:", 10),
+        (40, 68, VENDOR_ADDRESS, 8),
+        (330, 68, BUYER_NAME, 8),
+        (40, 84, f"GSTIN: {VENDOR}", 9),
+        (330, 84, f"GSTIN: {BUYER}", 9),
+    ],
+    # the same thing mirrored, which some templates do
+    "buyer_left": [
+        (330, 50, VENDOR_NAME, 13),
+        (40, 50, "Bill To:", 10),
+        (330, 68, VENDOR_ADDRESS, 8),
+        (40, 68, BUYER_NAME, 8),
+        (330, 84, f"GSTIN: {VENDOR}", 9),
+        (40, 84, f"GSTIN: {BUYER}", 9),
+    ],
+    # single column, recipient below the supplier
+    "stacked": [
+        (40, 50, VENDOR_NAME, 13),
+        (40, 68, VENDOR_ADDRESS, 8),
+        (40, 84, f"GSTIN: {VENDOR}", 9),
+        (40, 104, "Bill To:", 9),
+        (40, 120, BUYER_NAME, 9),
+        (40, 136, f"GSTIN: {BUYER}", 9),
+    ],
+    # the name on the label's own line
+    "inline_label": [
+        (40, 50, VENDOR_NAME, 13),
+        (40, 68, VENDOR_ADDRESS, 8),
+        (40, 84, f"GSTIN: {VENDOR}", 9),
+        (40, 104, f"Bill To: {BUYER_NAME}", 9),
+        (40, 120, f"GSTIN: {BUYER}", 9),
+    ],
+    # an inline label with an unrelated field in the next column along
+    "inline_label_with_neighbour": [
+        (40, 50, VENDOR_NAME, 13),
+        (40, 68, VENDOR_ADDRESS, 8),
+        (40, 84, f"GSTIN: {VENDOR}", 9),
+        (40, 104, f"Bill To: {BUYER_NAME}", 9),
+        (380, 104, "Vehicle No: MH12AB1234", 9),
+        (40, 120, f"GSTIN: {BUYER}", 9),
+    ],
+}
+
+
+@pytest.mark.parametrize("layout", sorted(HEADER_LAYOUTS))
+def test_supplier_and_recipient_are_told_apart_in_every_header_layout(tmp_path, layout):
+    from pdf_builder import build_pdf
+
+    from invoiceiq.engines.rules import RulesEngine
+    from invoiceiq.ingest import load_document
+
+    lines = HEADER_LAYOUTS[layout] + (
+        _TAIL if layout in {"buyer_right", "buyer_left"} else _TAIL[2:]
+    )
+    path = build_pdf(lines, tmp_path / f"{layout}.pdf")
+    extraction = RulesEngine().extract(load_document(str(path)).pages)
+
+    def value(field):
+        found = getattr(extraction, field, None)
+        return found.value if found else None
+
+    assert value("vendor_gstin") == VENDOR, "the supplier's GSTIN authorises the ITC claim"
+    assert value("buyer_gstin") == BUYER
+    assert value("vendor_name") == VENDOR_NAME
+    assert value("buyer_name") == BUYER_NAME

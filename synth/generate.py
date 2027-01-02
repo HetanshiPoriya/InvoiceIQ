@@ -36,7 +36,7 @@ from invoiceiq.validation.gstin import make_gstin  # noqa: E402
 from invoiceiq.validation.words_to_number import number_to_words  # noqa: E402
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"
-TEMPLATES = ("classic.html", "modern.html", "compact.html", "tabular.html")
+TEMPLATES = ("classic.html", "modern.html", "compact.html", "tabular.html", "twoup.html")
 PAISE = Decimal("0.01")
 
 DOC_TITLES = ("Tax Invoice", "TAX INVOICE", "GST Invoice", "Invoice", "Bill of Supply")

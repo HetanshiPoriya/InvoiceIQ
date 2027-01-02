@@ -14,7 +14,7 @@ text layer and derives word-level BIO tags with **no annotation step at all**.
 Thousands of perfectly labelled documents for the cost of running a script.
 
 ```
-Faker-style Indian data ──► Jinja2 HTML templates (4 structures x 8 themes)
+Faker-style Indian data ──► Jinja2 HTML templates (5 structures x 8 themes)
   business names, addresses,      │
   valid GSTINs (real checksums),  ▼
   HSN codes, GST math       WeasyPrint → PDF → image (pypdfium2)
@@ -87,9 +87,20 @@ defects sat in them unnoticed:
 ### Layout variety beats document count
 
 15 layouts x 300 invoices each teaches a model what a total *is*. 1 layout x
-5,000 invoices teaches it where the total sits on that one page. Four
-structural templates crossed with eight CSS themes gives 32 distinct layouts,
+5,000 invoices teaches it where the total sits on that one page. Five
+structural templates crossed with eight CSS themes gives 40 distinct layouts,
 and there is a test asserting that stays above 15.
+
+The fifth, `twoup.html`, was added after the other four turned out to share a
+blind spot: all of them print the recipient *below* the supplier, so no
+document in the corpus ever put the two parties side by side. That is the most
+common real geometry, and it defeats any attribution reasoning about visual
+lines rather than columns - the "Bill To" heading lands on the supplier's own
+name line, and the two GSTINs land on one line together. Three separate
+extractors were getting it wrong and the corpus scored 1.000 throughout. Adding
+the layout dropped header F1 to 0.991 and named the remaining field
+(`vendor_address`, recall 0.800 - exactly the 80 two-up documents), which is
+the whole point of having a corpus that can fail.
 
 ### The generator checks itself against the validator
 

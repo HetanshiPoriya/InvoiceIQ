@@ -113,7 +113,7 @@ def _money_row(
 
 
 def invoice_lines(record: dict[str, Any], layout: str = "classic") -> list[Line]:
-    """Lay out one invoice record. ``layout`` picks one of four geometries.
+    """Lay out one invoice record. ``layout`` picks one of five geometries.
 
     The layouts differ in where the supplier block, the metadata block and the
     item columns sit, because a split grouped by vendor is only meaningful if
@@ -161,6 +161,26 @@ def invoice_lines(record: dict[str, Any], layout: str = "classic") -> list[Line]
         lines += [(MARGIN, 128, f"Invoice No: {get('invoice_number', '')}", 9, False)]
         lines += [(320, 128, f"Date: {get('invoice_date_display', '')}", 9, False)]
         body_top = 152.0
+    elif layout == "twoup":
+        # Supplier top-left, recipient top-right, sharing the same rows. The
+        # single most common real geometry, and the one that breaks any
+        # attribution that reasons about visual lines instead of columns: the
+        # "Bill To" heading lands on the supplier's own name line, and the two
+        # GSTINs land on one line together.
+        buyer_x = 330.0
+        lines += [(MARGIN, 50, get("vendor_name", ""), 12, True)]
+        lines += [(buyer_x, 50, "Bill To:", 10, True)]
+        lines += [(MARGIN, 66, get("vendor_address", ""), 8, False)]
+        lines += [(buyer_x, 66, get("buyer_name", ""), 8.5, True)]
+        lines += [(MARGIN, 80, f"GSTIN: {get('vendor_gstin', '')}", 8.5, True)]
+        lines += [(buyer_x, 80, get("buyer_address", ""), 8, False)]
+        if get("buyer_gstin"):
+            lines += [(buyer_x, 94, f"GSTIN: {get('buyer_gstin')}", 8.5, False)]
+        lines += [(MARGIN, 118, f"Invoice No: {get('invoice_number', '')}", 9, False)]
+        lines += [(MARGIN, 132, f"Date: {get('invoice_date_display', '')}", 9, False)]
+        title = str(get("doc_title", "TAX INVOICE"))
+        lines += [((PAGE_WIDTH - _text_width(title, 12)) / 2, 150, title, 12, True)]
+        body_top = 176.0
     else:  # classic
         lines += [(MARGIN, 50, get("vendor_name", ""), 16, True)]
         lines += [(MARGIN, 68, get("vendor_address", ""), 9, False)]
@@ -178,10 +198,12 @@ def invoice_lines(record: dict[str, Any], layout: str = "classic") -> list[Line]
     # --- Recipient block ----------------------------------------------------
     # "Bill To:" and the buyer's GSTIN are separated by the address, which is
     # exactly the geometry the vendor/buyer GSTIN attribution has to survive.
-    lines += [(MARGIN, body_top, f"Bill To: {get('buyer_name', '')}", 9, True)]
-    lines += [(MARGIN, body_top + 14, get("buyer_address", ""), 9, False)]
-    if get("buyer_gstin"):
-        lines += [(MARGIN, body_top + 28, f"GSTIN: {get('buyer_gstin')}", 9, False)]
+    # The two-up layout has already printed the recipient beside the supplier.
+    if layout != "twoup":
+        lines += [(MARGIN, body_top, f"Bill To: {get('buyer_name', '')}", 9, True)]
+        lines += [(MARGIN, body_top + 14, get("buyer_address", ""), 9, False)]
+        if get("buyer_gstin"):
+            lines += [(MARGIN, body_top + 28, f"GSTIN: {get('buyer_gstin')}", 9, False)]
     if get("place_of_supply"):
         lines += [(380, body_top, f"Place of Supply: {get('place_of_supply')}", 9, False)]
     lines += [(380, body_top + 14, "Reverse Charge: No", 9, False)]
@@ -194,6 +216,7 @@ def invoice_lines(record: dict[str, Any], layout: str = "classic") -> list[Line]
         "modern": (MARGIN, 240.0, 300.0, 360.0, 430.0, 520.0),
         "compact": (MARGIN, 230.0, 290.0, 345.0, 410.0, 520.0),
         "tabular": (MARGIN, 260.0, 320.0, 380.0, 450.0, 520.0),
+        "twoup": (MARGIN, 245.0, 305.0, 365.0, 435.0, 520.0),
     }[layout]
     desc_x, hsn_x, qty_x, rate_x, gst_x, amount_x = columns
 

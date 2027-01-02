@@ -203,6 +203,29 @@ def _trim_at_metadata(line: list[Word]) -> list[Word]:
     return kept
 
 
+def _split_at_column_gaps(words: list[Word]) -> list[list[Word]]:
+    """Split one visual line into its columns, on the same measured gap.
+
+    ``_trim_at_column_gap`` keeps only the first column; this keeps all of
+    them, which is what attributing a two-up header needs.
+    """
+    if len(words) < 2:
+        return [list(words)] if words else []
+    gaps = [words[i + 1].bbox[0] - words[i].bbox[2] for i in range(len(words) - 1)]
+    heights = [w.bbox[3] - w.bbox[1] for w in words] or [1]
+    line_height = sorted(heights)[len(heights) // 2]
+    ordinary = sorted(g for g in gaps if g > 0)
+    median_gap = ordinary[len(ordinary) // 2] if ordinary else 0
+    threshold = max(3 * median_gap, 2.5 * line_height, 12)
+
+    groups: list[list[Word]] = [[words[0]]]
+    for index, gap in enumerate(gaps):
+        if gap > threshold:
+            groups.append([])
+        groups[-1].append(words[index + 1])
+    return groups
+
+
 def _trim_at_column_gap(words: list[Word]) -> list[Word]:
     """Keep the leading words, stopping where a second column begins.
 
@@ -286,21 +309,36 @@ class RulesEngine(ExtractionEngine):
         # as the buyer's would attribute that GSTIN to the vendor - which is
         # the worst possible error here, because the buyer's own GSTIN passes
         # every checksum and would silently authorise a wrong ITC claim.
+        #
+        # The block is also a *column* when the layout is two up: a great many
+        # invoices print the supplier top-left and "Bill To" top-right, which
+        # puts the heading on the same visual line as the supplier's name and
+        # both GSTINs on one line below it. Tracking lines alone then marked
+        # every GSTIN on those lines as the buyer's, losing the supplier's
+        # entirely. So when a buyer heading has content to its left, it heads a
+        # column, and only words to the right of it belong to the recipient.
         buyer_context = 0
+        buyer_column: tuple[float, float] | None = None  # None: the whole width
         for line in lines:
             text = line_text(line)
             lowered = text.lower()
             if any(kw in lowered for kw in BUYER_LINE_KEYWORDS):
                 buyer_context = self.BUYER_BLOCK_LINES
+                buyer_column = self._buyer_column(line, BUYER_LINE_KEYWORDS)
             elif any(kw in lowered for kw in SELLER_LINE_KEYWORDS):
                 buyer_context = 0  # back to the supplier's details
+                buyer_column = None
             elif buyer_context:
                 buyer_context -= 1
 
             for match in GSTIN_RE.finditer(text.upper()):
                 anchor = self._word_containing(line, match.group(0))
-                if anchor is not None:
-                    found.append((anchor, buyer_context > 0))
+                if anchor is None:
+                    continue
+                in_buyer_column = buyer_column is None or (
+                    buyer_column[0] <= anchor.bbox[0] <= buyer_column[1]
+                )
+                found.append((anchor, buyer_context > 0 and in_buyer_column))
 
         if not found:  # retry with the OCR-tolerant pattern
             for word in words:
@@ -324,6 +362,79 @@ class RulesEngine(ExtractionEngine):
             extraction.vendor_gstin = _field([vendor], confidence)
         if buyer is not None:
             extraction.buyer_gstin = _field([buyer], confidence)
+
+    @staticmethod
+    def _inside_column(line: list[Word], column: tuple[float, float] | None) -> list[Word]:
+        """The words of a line that fall inside a column.
+
+        With no column - a heading that spans the width - the line is returned
+        as it is, so single-column layouts behave exactly as before.
+        """
+        if column is None:
+            return list(line)
+        return [w for w in line if column[0] <= w.bbox[0] <= column[1]]
+
+    @staticmethod
+    def _outside_column(line: list[Word], column: tuple[float, float] | None) -> list[Word]:
+        """The words of a line that fall outside a column.
+
+        An empty list means the column covers the line, which is how a
+        full-width heading is reported.
+        """
+        if column is None:
+            return []
+        return [w for w in line if not (column[0] <= w.bbox[0] <= column[1])]
+
+    @staticmethod
+    def _buyer_column(line: list[Word], keywords: tuple[str, ...]) -> tuple[float, float] | None:
+        """Horizontal span of the column a buyer heading opens.
+
+        ``None`` means the heading spans the whole width, which is the ordinary
+        single-column "Bill To:" at the left margin. When the heading shares its
+        line with another column - the supplier's name opposite "Bill To", in
+        either order - only that column belongs to the recipient, and the
+        boundaries are taken midway between neighbouring columns so nothing
+        depends on a guessed margin width.
+
+        The line is split on the same measured gap ``_trim_at_column_gap`` uses:
+        gaps inside a phrase run 6-13px on a rendered page while the gap between
+        columns runs several hundred, so the split is reliable.
+        """
+        tokens = [w.text.lower().strip(":,-") for w in line]
+        anchor_index: int | None = None
+        for keyword in keywords:
+            parts = keyword.split()
+            for i in range(len(tokens) - len(parts) + 1):
+                if tokens[i : i + len(parts)] == parts:
+                    anchor_index = i if anchor_index is None else min(anchor_index, i)
+                    break
+        if anchor_index is None:
+            # The substring test matched but the tokens did not line up; keep
+            # the full-width behaviour rather than guessing a boundary.
+            return None
+
+        groups = _split_at_column_gaps(line)
+        if len(groups) < 2:
+            return None  # a single column: the heading spans the line
+
+        anchor = line[anchor_index]
+        position = next(
+            (i for i, group in enumerate(groups) if anchor in group),
+            None,
+        )
+        if position is None:  # pragma: no cover - anchor always lies in a group
+            return None
+
+        group = groups[position]
+        low = float("-inf")
+        if position > 0:
+            previous = groups[position - 1]
+            low = (max(w.bbox[2] for w in previous) + min(w.bbox[0] for w in group)) / 2
+        high = float("inf")
+        if position + 1 < len(groups):
+            following = groups[position + 1]
+            high = (max(w.bbox[2] for w in group) + min(w.bbox[0] for w in following)) / 2
+        return low, high
 
     @staticmethod
     def _word_containing(line: list[Word], needle: str) -> Word | None:
@@ -491,25 +602,36 @@ class RulesEngine(ExtractionEngine):
         )
         best: tuple[float, list[Word]] | None = None
         buyer_context = 0
+        buyer_column: tuple[float, float] | None = None
+        candidates: list[Word] | None = None
 
         for line in lines[:12]:
             if line[0].page != 0:
                 continue
             full_lowered = line_text(line).strip().lower()
-            # Same block tracking as the GSTIN attribution: "Bill To:" heads an
-            # address block whose continuation lines carry no keyword of their
-            # own, so testing one line at a time lets the recipient's address
-            # be read as the supplier's name.
+            # Same block and column tracking as the GSTIN attribution: "Bill
+            # To:" heads an address block whose continuation lines carry no
+            # keyword of their own, so testing one line at a time lets the
+            # recipient's address be read as the supplier's name - and when the
+            # heading sits in a column beside the supplier's name rather than
+            # below it, skipping the whole line threw away the name itself.
+            candidates = None
             if any(kw in full_lowered for kw in BUYER_LINE_KEYWORDS):
                 buyer_context = self.BUYER_BLOCK_LINES
-                continue
-            if any(kw in full_lowered for kw in SELLER_LINE_KEYWORDS):
+                buyer_column = self._buyer_column(line, BUYER_LINE_KEYWORDS)
+                candidates = self._outside_column(line, buyer_column)
+                if not candidates:
+                    continue  # a full-width heading: all of it is the buyer's
+            elif any(kw in full_lowered for kw in SELLER_LINE_KEYWORDS):
                 buyer_context = 0
+                buyer_column = None
             elif buyer_context:
                 buyer_context -= 1
-                continue  # still inside the recipient's block
+                candidates = self._outside_column(line, buyer_column)
+                if not candidates:
+                    continue  # still inside the recipient's block
 
-            words = _trim_at_column_gap(_trim_at_metadata(line))
+            words = _trim_at_column_gap(_trim_at_metadata(candidates or line))
             if not words:
                 continue
             text = line_text(words).strip()
@@ -560,9 +682,16 @@ class RulesEngine(ExtractionEngine):
             # untrimmed candidate carries whatever sits in the next column
             # ("... Place of Supply: ...", "... Date: 14-12-2026"), and judging
             # that would reject a perfectly good name because of its neighbour.
-            candidates = [_words_after_label(line, label)]
+            #
+            # On a two-up header the label heads a column rather than the line,
+            # and candidates are confined to it. Without that, a label in the
+            # left column read the supplier's name out of the right one, and a
+            # label in the right column looked at the supplier's address in the
+            # left one, found an address, and gave up.
+            column = self._buyer_column(line, BUYER_NAME_LABELS)
+            candidates = [self._inside_column(_words_after_label(line, label), column)]
             if index + 1 < len(lines):
-                candidates.append(lines[index + 1])
+                candidates.append(self._inside_column(lines[index + 1], column))
 
             for candidate in candidates:
                 trimmed = _trim_at_column_gap(_trim_at_metadata(candidate))
@@ -592,25 +721,37 @@ class RulesEngine(ExtractionEngine):
         the recipient's block is the supplier's.
         """
         buyer_context = 0
+        buyer_column: tuple[float, float] | None = None
         for line in lines[:14]:
             if line[0].page != 0:
                 continue
-            text = line_text(line).strip()
-            lowered = text.lower()
+            candidates: list[Word] = line
+            lowered = line_text(line).strip().lower()
+            # The same column tracking as the name and GSTIN passes: on a two-up
+            # header the supplier's address shares its line with the recipient's
+            # name, so skipping the line outright lost the address entirely -
+            # and judging the joined text would have judged both columns at once.
             if any(kw in lowered for kw in BUYER_LINE_KEYWORDS):
                 buyer_context = self.BUYER_BLOCK_LINES
-                continue
-            if any(kw in lowered for kw in SELLER_LINE_KEYWORDS):
+                buyer_column = self._buyer_column(line, BUYER_LINE_KEYWORDS)
+                candidates = self._outside_column(line, buyer_column)
+                if not candidates:
+                    continue
+            elif any(kw in lowered for kw in SELLER_LINE_KEYWORDS):
                 buyer_context = 0
+                buyer_column = None
             elif buyer_context:
                 buyer_context -= 1
-                continue
+                candidates = self._outside_column(line, buyer_column)
+                if not candidates:
+                    continue
 
+            text = line_text(candidates).strip()
             if GSTIN_RE.search(text.upper()):
                 continue
             if _looks_like_address(text) and len(text) >= 10:
-                trimmed = _trim_at_column_gap(line)
-                extraction.vendor_address = _field(trimmed or line, self.ANCHOR_CONFIDENCE)
+                trimmed = _trim_at_column_gap(candidates)
+                extraction.vendor_address = _field(trimmed or candidates, self.ANCHOR_CONFIDENCE)
                 return
 
     def _extract_amount_in_words(

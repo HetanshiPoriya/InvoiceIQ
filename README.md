@@ -244,12 +244,17 @@ GPU, no weights, no network, reproducible from a clean checkout:
 
 | Engine | Header field F1 | Line-item F1 | Doc exact match | Validation pass | Median latency/page |
 |---|---|---|---|---|---|
-| Rules baseline | 1.000 | 1.000 | 100.0% | 100.0% | ~50 ms |
+| Rules baseline | 1.000 | 1.000 | 100.0% | 100.0% | ~110 ms |
+
+These PDFs were drawn by the built-in writer, not WeasyPrint — GTK was
+unavailable here, so the CSS themes never reached the page and the visual
+variety behind the number is the narrower of the two renderers.
+See [docs/EVALUATION.md](docs/EVALUATION.md).
 
 **Read that as a sanity check, not a result.** The generator and the extractor
 were written in the same repository against the same idea of an invoice, so a
 perfect score partly measures their agreement; these are digital PDFs with a
-text layer, so OCR never runs; and four layouts is not the real world. It is
+text layer, so OCR never runs; and five layouts is not the real world. It is
 the pipeline's upper bound, not its score on your invoices. The model rows
 stay empty until there is a checkpoint and real labelled invoices — quoting
 numbers without them would be fiction.
@@ -289,7 +294,7 @@ score after each stage; the ablation is more interesting than the final number.
 make test
 ```
 
-451 tests, no network, no GPU, no model weights required. They cover GSTIN
+456 tests, no network, no GPU, no model weights required. They cover GSTIN
 checksums and repair, amount and date parsing (Indian grouping, currency noise,
 O/0 confusion, day-first dates), lakh/crore amount-in-words in both directions,
 every GST rule, the correction solver, BIO decoding including the malformed
@@ -301,7 +306,8 @@ layouts, page-cap truncation being reported rather than silent, HSN-based catego
 (including that it never overwrites a confident read), question parsing (including that an impossible period such as
 `2026-13` cannot take the endpoint down), email
 ingestion against an in-memory mailbox (including that a `../../etc/passwd.pdf`
-attachment cannot escape the storage directory), all four synthetic layouts
+attachment cannot escape the storage directory), all five synthetic layouts (including that the supplier and the recipient are
+told apart in a two-up header, in both column orders)
 end to end, BIO label derivation (including that every field really is
 locatable in the text layer), Donut target sequences, the augmentation presets
 (including that rotation fills margins white rather than black), every

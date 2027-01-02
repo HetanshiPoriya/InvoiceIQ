@@ -91,9 +91,9 @@ appears in train, and all 400 pass every validation rule at generation time.
 
 | Engine | Header field F1 | Line-item F1 | Doc exact match | Validation pass | Median latency/page |
 |---|---|---|---|---|---|
-| Rules baseline | **1.000** | **1.000** | **100.0%** | **100.0%** | ~50 ms |
+| Rules baseline | **1.000** | **1.000** | **100.0%** | **100.0%** | ~110 ms |
 
-Latency is per page on one CPU core and moved between 46 ms and 158 ms across
+Latency is per page on one CPU core and moved between 46 ms and 201 ms across
 runs on the same machine - the spread is what else that machine was doing, not
 anything about the pipeline. Treat it as an order of magnitude rather than a
 measurement: it is "fast enough that OCR dominates", not a benchmark.
@@ -117,9 +117,23 @@ the figure:
   runs. This measures extraction in isolation - which is genuinely useful,
   because it means any error on a scan is attributable to OCR rather than to
   the field logic, but it is not the end-to-end number.
-- **Four layouts and twelve themes is not the real world.** A vendor-grouped
+- **Five layouts and eight themes is not the real world.** A vendor-grouped
   split guarantees the *vendor* is unseen; it cannot manufacture template
   diversity the generator does not have.
+- **These PDFs came from the built-in writer, not WeasyPrint.** Every record in
+  `ground_truth.jsonl` carries `renderer: builtin`: GTK was unavailable on the
+  machine that generated them, so `synth/simple_pdf.py` drew all 400 rather
+  than the Jinja2 templates being rendered. The two renderers implement the
+  same five structures, but the CSS themes only reach the page through
+  WeasyPrint, so the visual variety these numbers were measured over is the
+  narrower of the two. Check the `renderer` field before comparing runs.
+- **What a corpus that cannot fail is worth.** The first four layouts all
+  printed the recipient below the supplier, so nothing ever put the two
+  parties side by side - and three separate extractors were mis-attributing
+  that layout while the corpus read 1.000. Adding `twoup` dropped header F1 to
+  0.991 and pointed straight at `vendor_address` (recall 0.800, exactly the 80
+  two-up documents). A score of 1.000 is only as strong as the variety behind
+  it; this one is now stronger than the identical-looking number before it.
 - **Threshold tuning is degenerate here.** With zero errors in the test set,
   the precision/coverage curve resolves to threshold 0.0 at coverage 1.0:
   there is nothing to trade off. Experiment E6 needs real invoices to mean
