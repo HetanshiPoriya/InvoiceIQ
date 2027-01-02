@@ -289,7 +289,7 @@ score after each stage; the ablation is more interesting than the final number.
 make test
 ```
 
-406 tests, no network, no GPU, no model weights required. They cover GSTIN
+414 tests, no network, no GPU, no model weights required. They cover GSTIN
 checksums and repair, amount and date parsing (Indian grouping, currency noise,
 O/0 confusion, day-first dates), lakh/crore amount-in-words in both directions,
 every GST rule, the correction solver, BIO decoding including the malformed

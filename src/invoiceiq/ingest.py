@@ -147,10 +147,10 @@ def _load_image(path: Path) -> list[Page]:
     from PIL import Image, ImageOps
 
     try:
-        img = Image.open(path)
+        opened = Image.open(path)
         # Phone cameras record orientation in EXIF rather than rotating pixels;
         # without this a portrait photo arrives sideways and OCR reads nothing.
-        img = ImageOps.exif_transpose(img).convert("RGB")
+        img = ImageOps.exif_transpose(opened).convert("RGB")
     except Exception as exc:
         raise UnreadableDocument(f"{path.name}: could not read image ({exc})") from exc
 

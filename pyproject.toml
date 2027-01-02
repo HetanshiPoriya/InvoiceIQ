@@ -79,5 +79,8 @@ ignore = ["B008", "E501"]
 
 [tool.mypy]
 python_version = "3.11"
+# src layout: without this, mypy reports "Can't find package 'invoiceiq'" and
+# `make typecheck` does nothing at all.
+mypy_path = "src"
 packages = ["invoiceiq"]
 ignore_missing_imports = true

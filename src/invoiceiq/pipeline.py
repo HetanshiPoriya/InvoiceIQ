@@ -23,7 +23,7 @@ from invoiceiq.ocr import get_ocr_engine
 from invoiceiq.postprocess.bbox_match import attach_bboxes
 from invoiceiq.postprocess.normalize import normalize
 from invoiceiq.preprocess import preprocess
-from invoiceiq.schema import InvoiceResult, Status
+from invoiceiq.schema import Correction, InvoiceResult, Status
 from invoiceiq.scoring import decide_status, needs_vlm_fallback
 from invoiceiq.validation import apply_corrections, validate
 
@@ -76,7 +76,7 @@ def process_document(
         extraction = attach_bboxes(extraction, document.pages)
 
     invoice = normalize(extraction)
-    corrections = []
+    corrections: list[Correction] = []
     if correct:
         invoice, corrections = apply_corrections(extraction, invoice)
 

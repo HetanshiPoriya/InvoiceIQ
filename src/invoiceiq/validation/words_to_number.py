@@ -143,8 +143,8 @@ def words_to_number(text: str | None) -> Decimal | None:
     if fraction:
         rupee_part = lowered[: fraction.start()]
         paise_part = fraction.group(1)
-    elif re.search(r"\bpais[ae]\b", lowered):
-        index = re.search(r"\bpais[ae]\b", lowered).start()
+    elif (paise_word := re.search(r"\bpais[ae]\b", lowered)) is not None:
+        index = paise_word.start()
         # Split at the last standalone "and" before "paise". Matching "and" as a
         # whole word matters: "thousand" contains it, and a substring split
         # there silently truncates the rupee part.

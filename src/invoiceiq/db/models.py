@@ -17,7 +17,8 @@ correction, with the value before and after.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     JSON,
@@ -92,17 +93,17 @@ class Invoice(Base):
     buyer_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     buyer_gstin: Mapped[str | None] = mapped_column(String(15), nullable=True)
     invoice_number: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
-    invoice_date: Mapped[object | None] = mapped_column(Date, nullable=True, index=True)
-    due_date: Mapped[object | None] = mapped_column(Date, nullable=True)
+    invoice_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     place_of_supply: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    subtotal: Mapped[object | None] = mapped_column(Numeric(14, 2), nullable=True)
-    discount: Mapped[object | None] = mapped_column(Numeric(14, 2), nullable=True)
-    cgst: Mapped[object | None] = mapped_column(Numeric(14, 2), nullable=True)
-    sgst: Mapped[object | None] = mapped_column(Numeric(14, 2), nullable=True)
-    igst: Mapped[object | None] = mapped_column(Numeric(14, 2), nullable=True)
-    cess: Mapped[object | None] = mapped_column(Numeric(14, 2), nullable=True)
-    round_off: Mapped[object | None] = mapped_column(Numeric(8, 2), nullable=True)
-    total: Mapped[object | None] = mapped_column(Numeric(14, 2), nullable=True)
+    subtotal: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    discount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    cgst: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    sgst: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    igst: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    cess: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    round_off: Mapped[Decimal | None] = mapped_column(Numeric(8, 2), nullable=True)
+    total: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     amount_in_words: Mapped[str | None] = mapped_column(Text, nullable=True)
     currency: Mapped[str] = mapped_column(String(3), default="INR")
     category: Mapped[str | None] = mapped_column(String(50), nullable=True)
@@ -145,10 +146,10 @@ class LineItem(Base):
     position: Mapped[int] = mapped_column(Integer)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     hsn_sac: Mapped[str | None] = mapped_column(String(10), nullable=True)
-    quantity: Mapped[object | None] = mapped_column(Numeric(12, 3), nullable=True)
-    unit_price: Mapped[object | None] = mapped_column(Numeric(14, 2), nullable=True)
-    tax_rate: Mapped[object | None] = mapped_column(Numeric(5, 2), nullable=True)
-    amount: Mapped[object | None] = mapped_column(Numeric(14, 2), nullable=True)
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    tax_rate: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     category: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
     document: Mapped[Document] = relationship(back_populates="line_items")

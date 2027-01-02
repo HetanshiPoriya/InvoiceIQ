@@ -13,7 +13,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import InstrumentedAttribute, Session, selectinload
 
 from invoiceiq.db import models
 from invoiceiq.schema import (
@@ -24,6 +24,35 @@ from invoiceiq.schema import (
     NormalizedLineItem,
     Severity,
     Status,
+)
+
+# Every NormalizedInvoice field that lives in its own column, and so must be
+# both written by persist_result and replayed by to_result. One list, because
+# two lists drifted: "currency" was persisted but missing from the replay, so a
+# stored invoice came back with the "INR" default instead of what was read.
+# Nothing sets a non-INR currency yet, which is the only reason that was
+# invisible.
+REPLAYED_INVOICE_FIELDS = (
+    "vendor_name",
+    "vendor_gstin",
+    "vendor_address",
+    "buyer_name",
+    "buyer_gstin",
+    "invoice_number",
+    "invoice_date",
+    "due_date",
+    "place_of_supply",
+    "subtotal",
+    "discount",
+    "cgst",
+    "sgst",
+    "igst",
+    "cess",
+    "round_off",
+    "total",
+    "amount_in_words",
+    "currency",
+    "category",
 )
 
 
@@ -110,10 +139,10 @@ def save_result(session: Session, result: InvoiceResult) -> models.Document:
 
     # Re-processing with another engine replaces the previous extraction
     # wholesale rather than merging it, so a stale field can never survive.
-    for row in list(document.line_items):
-        session.delete(row)
-    for row in list(document.issues):
-        session.delete(row)
+    for item_row in list(document.line_items):
+        session.delete(item_row)
+    for issue_row in list(document.issues):
+        session.delete(issue_row)
     session.flush()
 
     invoice = document.invoice
@@ -122,28 +151,7 @@ def save_result(session: Session, result: InvoiceResult) -> models.Document:
         session.add(invoice)
 
     normalized = result.normalized
-    for attr in (
-        "vendor_name",
-        "vendor_gstin",
-        "vendor_address",
-        "buyer_name",
-        "buyer_gstin",
-        "invoice_number",
-        "invoice_date",
-        "due_date",
-        "place_of_supply",
-        "subtotal",
-        "discount",
-        "cgst",
-        "sgst",
-        "igst",
-        "cess",
-        "round_off",
-        "total",
-        "amount_in_words",
-        "currency",
-        "category",
-    ):
+    for attr in REPLAYED_INVOICE_FIELDS:
         setattr(invoice, attr, getattr(normalized, attr))
     invoice.raw_extraction = result.extraction.model_dump(mode="json")
     invoice.auto_corrections = [c.model_dump(mode="json") for c in result.corrections]
@@ -333,33 +341,14 @@ def to_result(document: models.Document) -> InvoiceResult:
         else InvoiceExtraction()
     )
 
-    normalized = NormalizedInvoice(
-        **{
-            attr: getattr(invoice, attr, None)
-            for attr in (
-                "vendor_name",
-                "vendor_gstin",
-                "vendor_address",
-                "buyer_name",
-                "buyer_gstin",
-                "invoice_number",
-                "invoice_date",
-                "due_date",
-                "place_of_supply",
-                "subtotal",
-                "discount",
-                "cgst",
-                "sgst",
-                "igst",
-                "cess",
-                "round_off",
-                "total",
-                "amount_in_words",
-                "category",
-            )
-        }
+    replayed: dict[str, Any] = (
+        {attr: getattr(invoice, attr, None) for attr in REPLAYED_INVOICE_FIELDS}
         if invoice is not None
-        else {},
+        else {}
+    )
+
+    normalized = NormalizedInvoice(
+        **replayed,
         line_items=[
             NormalizedLineItem(
                 position=item.position,
@@ -437,6 +426,7 @@ def spend_by(
 ) -> list[dict[str, Any]]:
     """Spend grouped by vendor, month or category."""
     statuses = [str(Status.AUTO_APPROVED), str(Status.APPROVED)]
+    key: InstrumentedAttribute[Any]
     if group_by == "vendor":
         key = models.Invoice.vendor_name
     elif group_by == "category":

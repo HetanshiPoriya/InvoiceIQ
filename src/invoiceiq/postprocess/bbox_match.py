@@ -98,8 +98,8 @@ def attach_bboxes(extraction: InvoiceExtraction, pages: list[Page]) -> InvoiceEx
             field.bbox = best[2]
             field.page = best[1]
 
-    for _name, field in extraction.header_fields().items():
-        locate(field)
+    for _name, header_field in extraction.header_fields().items():
+        locate(header_field)
 
     for item in extraction.line_items:
         for field in (

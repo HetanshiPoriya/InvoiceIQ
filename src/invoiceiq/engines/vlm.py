@@ -23,6 +23,7 @@ import io
 import json
 import os
 import re
+from typing import Any
 
 from invoiceiq.config import get_labels, get_settings
 from invoiceiq.document import Page
@@ -85,7 +86,7 @@ class VlmEngine(ExtractionEngine):
     def schema_hint() -> str:
         """A compact schema description, generated from configs/labels.yaml."""
         labels = get_labels()
-        header = {spec["name"]: "string | null" for spec in labels.header_fields}
+        header: dict[str, Any] = {spec["name"]: "string | null" for spec in labels.header_fields}
         header["line_items"] = [{spec["name"]: "string | null" for spec in labels.item_fields}]
         return json.dumps(header, indent=2)
 

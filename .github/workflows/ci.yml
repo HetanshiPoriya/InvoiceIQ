@@ -41,6 +41,12 @@ jobs:
       - name: Format
         run: ruff format --check src tests synth training evaluation app scripts
 
+      # mypy runs against the light install too. ignore_missing_imports is on,
+      # so the absent heavy extras are not errors; what this catches is the
+      # project's own type drift.
+      - name: Typecheck
+        run: mypy
+
       - name: Test
         run: pytest -q
 

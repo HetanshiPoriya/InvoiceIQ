@@ -31,11 +31,14 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from email.message import Message
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from invoiceiq.config import get_settings
 from invoiceiq.document import UnreadableDocument
 from invoiceiq.ingest import check_file, file_digest
+
+if TYPE_CHECKING:  # imaplib is imported lazily in ImapMailbox.__enter__
+    import imaplib
 
 logger = logging.getLogger(__name__)
 
@@ -124,12 +127,15 @@ def extract_attachments(
         if "attachment" not in disposition and "inline" not in disposition:
             continue
         try:
-            data = part.get_payload(decode=True)
+            payload = part.get_payload(decode=True)
         except Exception as exc:  # a malformed part must not stop the run
             logger.warning("Undecodable attachment %r in %s: %s", filename, uid, exc)
             continue
-        if not data:
+        # decode=True yields bytes for a leaf part and None for a multipart one;
+        # anything else means this is not an attachment we can store.
+        if not isinstance(payload, bytes) or not payload:
             continue
+        data = payload
 
         found.append(
             Attachment(
@@ -247,7 +253,7 @@ class ImapMailbox:
         self.password = password or os.environ.get("INVOICEIQ_IMAP_PASSWORD", "")
         self.folder = folder or os.environ.get("INVOICEIQ_IMAP_FOLDER", "INBOX")
         self.port = int(os.environ.get("INVOICEIQ_IMAP_PORT", port))
-        self._connection = None
+        self._connection: imaplib.IMAP4_SSL | None = None
 
         if not (self.host and self.user and self.password):
             raise RuntimeError(

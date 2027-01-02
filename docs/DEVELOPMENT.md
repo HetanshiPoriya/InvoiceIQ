@@ -74,9 +74,9 @@ LayoutLMv3 and Donut engines, `vlm` for the Claude fallback.
 ```bash
 make test           # whole suite
 make test-cov       # with coverage
-make lint           # ruff
+make lint           # ruff check + ruff format --check
 make format         # ruff format + autofix
-make typecheck      # mypy
+make typecheck      # mypy (clean; CI runs it too)
 
 pytest tests/test_gstin.py -v
 pytest -k correction

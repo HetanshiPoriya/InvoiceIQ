@@ -107,8 +107,9 @@ def parse_rate(raw: str | None) -> Decimal | None:
     parts = [p for p in re.split(r"[+/]", text) if p.strip()]
     if len(parts) > 1:
         values = [parse_amount(p) for p in parts]
-        if all(v is not None for v in values):
-            return sum(values, Decimal("0"))  # type: ignore[arg-type]
+        present = [v for v in values if v is not None]
+        if len(present) == len(values):
+            return sum(present, Decimal("0"))
     return parse_amount(text)
 
 

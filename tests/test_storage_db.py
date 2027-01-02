@@ -162,3 +162,56 @@ def test_automatic_corrections_survive_the_round_trip(isolated_env, broken_pdf):
     assert [c.field for c in reloaded.corrections] == [c.field for c in result.corrections]
     assert [c.new_value for c in reloaded.corrections] == [c.new_value for c in result.corrections]
     assert all(c.reason for c in reloaded.corrections)
+
+
+def test_every_persisted_invoice_column_is_replayed(isolated_env, sample_pdf):
+    """persist_result and to_result must agree on the field list.
+
+    They were two hand-maintained tuples, and they had already drifted:
+    ``currency`` was written to its column but missing from the replay, so a
+    stored invoice came back carrying the "INR" default rather than the value
+    that was read. Nothing sets a non-INR currency yet, which is the only
+    reason it never showed up. Asserting against the column list means the next
+    field added to one side cannot quietly skip the other.
+    """
+    from invoiceiq.db import models
+    from invoiceiq.db.repo import REPLAYED_INVOICE_FIELDS
+    from invoiceiq.schema import NormalizedInvoice
+
+    columns = set(models.Invoice.__table__.columns.keys())
+    schema_fields = set(NormalizedInvoice.model_fields)
+
+    # Every field the schema and the table share must be in the round-trip list.
+    shared = columns & schema_fields
+    missing = shared - set(REPLAYED_INVOICE_FIELDS) - {"line_items"}
+    assert not missing, f"persisted but never replayed: {sorted(missing)}"
+
+    # And nothing in the list may be absent from either side.
+    assert set(REPLAYED_INVOICE_FIELDS) <= columns
+    assert set(REPLAYED_INVOICE_FIELDS) <= schema_fields
+
+
+def test_currency_survives_the_round_trip(isolated_env, sample_pdf):
+    """The specific value that was being lost."""
+    from invoiceiq.db import init_db, repo, session_scope
+    from invoiceiq.pipeline import process_document
+
+    init_db()
+    result = process_document(sample_pdf, document_id="doc-currency")
+    result.normalized.currency = "USD"
+
+    with session_scope() as session:
+        repo.create_document(
+            session,
+            document_id="doc-currency",
+            filename="sample.pdf",
+            sha256="c" * 64,
+            mime_type="application/pdf",
+            size_bytes=1,
+        )
+        repo.save_result(session, result)
+
+    with session_scope() as session:
+        reloaded = repo.to_result(repo.get_document(session, "doc-currency"))
+
+    assert reloaded.normalized.currency == "USD"
