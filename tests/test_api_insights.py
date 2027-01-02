@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 
 def approve(api_client, sample_pdf, **corrections):
     upload = api_client.post(
@@ -78,3 +80,26 @@ def test_vendors_endpoint_is_empty_before_anything_is_approved(api_client):
 
 def test_ask_rejects_an_empty_question(api_client):
     assert api_client.get("/ask", params={"q": ""}).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "total spend in 2026-27",
+        "spend in 2026-13",
+        "spend in 0000-01",
+        "spend in 9999-99",
+        "itc for FY 0000",
+        "?!@#$%^&*()",
+        "SELECT * FROM invoices",
+    ],
+)
+def test_ask_never_returns_a_server_error(api_client, question):
+    """A question it cannot make sense of must come back as an answer saying
+    so, not as a 500.
+
+    "spend in 2026-27" is a financial year written the way people write it, and
+    it used to raise "month must be in 1..12" straight out of the endpoint.
+    """
+    response = api_client.get("/ask", params={"q": question})
+    assert response.status_code < 500, response.text

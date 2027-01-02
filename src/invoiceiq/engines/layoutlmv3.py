@@ -20,6 +20,7 @@ non-commercial. Fine for a learning project - use LiLT or Donut commercially.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from invoiceiq.config import get_labels, get_settings
 from invoiceiq.document import Page, Word
@@ -36,8 +37,9 @@ class LayoutLMv3Engine(ExtractionEngine):
     def __init__(self, model_path: str | None = None, device: str | None = None) -> None:
         self.model_path = model_path or get_settings().layoutlmv3_path
         self.device = device
-        self._model = None
-        self._processor = None
+        # Built on first use so importing this module never loads torch.
+        self._model: Any = None
+        self._processor: Any = None
 
     # -- loading --------------------------------------------------------------
 

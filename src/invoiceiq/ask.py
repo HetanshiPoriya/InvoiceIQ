@@ -178,7 +178,7 @@ def parse_period(question: str, today: date | None = None) -> tuple[date | None,
     text = question.lower()
 
     # "FY 2026-27" / "FY2026" / "financial year 2026-27"
-    fy = re.search(r"\b(?:fy|financial year)\s*(\d{4})(?:\s*[-/]\s*(\d{2,4}))?", text)
+    fy = re.search(r"\b(?:fy|financial year)\s*(20\d{2})(?:\s*[-/]\s*(\d{2,4}))?", text)
     if fy:
         start, end = fiscal_year(int(fy.group(1)))
         return start, end, f"FY {start.year}-{str(end.year)[-2:]}"
@@ -194,11 +194,26 @@ def parse_period(question: str, today: date | None = None) -> tuple[date | None,
         start, end = _month_window(year, month)
         return start, end, start.strftime("%B %Y")
 
-    # "2026-11"
-    iso = re.search(r"\b(\d{4})-(\d{2})\b", text)
+    # "2026-11". Only 01-12: the month is taken straight to date(), and
+    # "spend in 2026-27" - which is how a financial year is written here - used
+    # to reach it and raise "month must be in 1..12" out of GET /ask as a 500.
+    iso = re.search(r"\b(20\d{2})-(0[1-9]|1[0-2])\b", text)
     if iso:
         start, end = _month_window(int(iso.group(1)), int(iso.group(2)))
         return start, end, start.strftime("%B %Y")
+
+    # "2026-27" with no "FY" in front. In Indian accounting that is the
+    # financial year, and writing it without the prefix is normal. Accepted
+    # only when the second half really is the next year, so an ambiguous
+    # "2011-12" is still read as December 2011 by the branch above - the
+    # explicit "FY 2011-12" is there for the other reading.
+    span = re.search(r"\b(20\d{2})\s*[-/]\s*(\d{2,4})\b", text)
+    if span:
+        first, second = int(span.group(1)), int(span.group(2))
+        next_year = first + 1
+        if second == (next_year % 100 if len(span.group(2)) == 2 else next_year):
+            start, end = fiscal_year(first)
+            return start, end, f"FY {start.year}-{str(end.year)[-2:]}"
 
     if "last month" in text:
         year, month = (today.year - 1, 12) if today.month == 1 else (today.year, today.month - 1)

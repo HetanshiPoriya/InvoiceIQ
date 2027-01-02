@@ -61,7 +61,8 @@ class VlmEngine(ExtractionEngine):
         self.model = model or settings.vlm_model
         self.max_retries = settings.vlm_max_retries
         self.confidence = confidence
-        self._client = None
+        # Built on first use so importing this module never needs the SDK.
+        self._client: Any = None
 
     @property
     def is_available(self) -> bool:

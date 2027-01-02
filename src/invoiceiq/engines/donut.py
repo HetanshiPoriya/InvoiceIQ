@@ -42,8 +42,9 @@ class DonutEngine(ExtractionEngine):
         self.model_path = model_path or get_settings().donut_path
         self.device = device
         self.max_length = max_length
-        self._model = None
-        self._processor = None
+        # Built on first use so importing this module never loads torch.
+        self._model: Any = None
+        self._processor: Any = None
 
     @property
     def is_available(self) -> bool:

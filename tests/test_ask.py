@@ -154,3 +154,70 @@ def test_itc_question_requires_a_vendor_gstin(api_client, sample_pdf):
     reply = api_client.get("/ask", params={"q": "How much ITC is available in FY 2026-27?"}).json()
     assert reply["metric"] == "itc"
     assert reply["rows"][0]["itc"] == pytest.approx(504.00)
+
+
+# --- malformed periods ----------------------------------------------------
+#
+# parse_period fed its month straight to date(), so anything matching
+# \b(\d{4})-(\d{2})\b became a month number. "spend in 2026-27" - which is how
+# an Indian financial year is written without the FY prefix, so a question a
+# user would really ask - raised "month must be in 1..12" out of GET /ask as a
+# 500, and "spend in 0000-01" did the same with "year 0 is out of range".
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "spend in 2026-13",
+        "spend in 2026-00",
+        "spend in 9999-99",
+        "spend in 0000-01",
+        "FY 0000",
+        "spend in 2026-02-30",
+        "total for 2026-99",
+    ],
+)
+def test_an_impossible_period_does_not_raise(question):
+    """It may parse to anything sensible or to nothing; it may not crash."""
+    start, end, label = parse_period(question, TODAY)
+    assert isinstance(label, str) and label
+    if start is not None and end is not None:
+        assert start <= end
+
+
+@pytest.mark.parametrize(
+    ("question", "start", "end", "label"),
+    [
+        # A bare year span is the financial year in Indian accounting.
+        ("spend in 2026-27", date(2026, 4, 1), date(2027, 3, 31), "FY 2026-27"),
+        ("spend in 2026-2027", date(2026, 4, 1), date(2027, 3, 31), "FY 2026-27"),
+        ("spend in 2026/27", date(2026, 4, 1), date(2027, 3, 31), "FY 2026-27"),
+    ],
+)
+def test_a_bare_year_span_is_read_as_a_financial_year(question, start, end, label):
+    assert parse_period(question, TODAY) == (start, end, label)
+
+
+def test_an_ambiguous_span_keeps_the_iso_month_reading():
+    """2011-12 is both "December 2011" and a financial year.
+
+    The ISO reading wins, because "FY 2011-12" is available for the other one
+    and silently reinterpreting an ISO month would be the worse surprise.
+    """
+    assert parse_period("spend in 2011-12", TODAY)[:2] == (date(2011, 12, 1), date(2011, 12, 31))
+    assert parse_period("spend in FY 2011-12", TODAY)[:2] == (date(2011, 4, 1), date(2012, 3, 31))
+
+
+def test_year_boundaries_are_handled_from_january():
+    """Asked on 2 January, "last month" and "last quarter" are both last year."""
+    january = date(2027, 1, 2)
+    assert parse_period("spend last month", january)[:2] == (
+        date(2026, 12, 1),
+        date(2026, 12, 31),
+    )
+    assert parse_period("spend last quarter", january) == (
+        date(2026, 10, 1),
+        date(2026, 12, 31),
+        "Q4 2026",
+    )
+    assert parse_period("spend in November", january)[0] == date(2026, 11, 1)

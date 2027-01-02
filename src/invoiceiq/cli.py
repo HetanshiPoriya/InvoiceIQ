@@ -10,6 +10,7 @@ invoiceiq init-db
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from pathlib import Path
 
 import typer
@@ -17,6 +18,33 @@ import typer
 from invoiceiq import __version__
 
 app = typer.Typer(add_completion=False, help="InvoiceIQ: invoice extraction with Document AI.")
+
+
+@contextmanager
+def _db_session():
+    """session_scope, with a missing schema reported in one line.
+
+    Running any query command before ``invoiceiq init-db`` used to print a
+    forty-line SQLAlchemy traceback ending in "no such table: invoices". That
+    is the first thing a new user sees if they try a command before reading the
+    setup steps, and it says nothing about what to do.
+    """
+    from sqlalchemy.exc import OperationalError
+
+    from invoiceiq.db import session_scope
+
+    try:
+        with session_scope() as session:
+            yield session
+    except OperationalError as exc:
+        if "no such table" in str(exc).lower() or "does not exist" in str(exc).lower():
+            typer.secho(
+                "The database has no tables yet. Run: invoiceiq init-db",
+                fg=typer.colors.RED,
+                err=True,
+            )
+            raise typer.Exit(1) from None
+        raise
 
 
 @app.command()
@@ -159,10 +187,10 @@ def export(
     out: Path = typer.Option(Path("invoiceiq_export.xlsx"), "--out", "-o"),
 ) -> None:
     """Export approved invoices from the database."""
-    from invoiceiq.db import repo, session_scope
+    from invoiceiq.db import repo
     from invoiceiq.export import export_to_file, invoices_csv, results_json, tally_csv
 
-    with session_scope() as session:
+    with _db_session() as session:
         results = repo.reportable_results(session)
 
     if not results:
@@ -182,9 +210,9 @@ def export(
 @app.command()
 def stats() -> None:
     """Print document counts, the auto-approve rate and the top failing rules."""
-    from invoiceiq.db import repo, session_scope
+    from invoiceiq.db import repo
 
-    with session_scope() as session:
+    with _db_session() as session:
         counts = repo.status_counts(session)
         issues = repo.issue_counts(session)[:8]
 
@@ -207,9 +235,8 @@ def ask(question: str = typer.Argument(..., help="a plain-English question")) ->
     data rather than from a model that could invent them.
     """
     from invoiceiq.ask import answer
-    from invoiceiq.db import session_scope
 
-    with session_scope() as session:
+    with _db_session() as session:
         reply = answer(question, session)
 
     typer.echo(reply.answer)
@@ -254,10 +281,10 @@ def fetch_email(
 @app.command()
 def vendors() -> None:
     """Print what vendor memory has learned from accepted invoices."""
-    from invoiceiq.db import repo, session_scope
+    from invoiceiq.db import repo
     from invoiceiq.vendors import build_profiles
 
-    with session_scope() as session:
+    with _db_session() as session:
         profiles = build_profiles(repo.vendor_records(session))
 
     if not profiles:

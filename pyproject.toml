@@ -84,3 +84,4 @@ python_version = "3.11"
 mypy_path = "src"
 packages = ["invoiceiq"]
 ignore_missing_imports = true
+check_untyped_defs = true

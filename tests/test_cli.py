@@ -81,3 +81,34 @@ def test_vendors_says_so_when_nothing_is_learned(cli_db):
     result = runner.invoke(app, ["vendors"])
     assert result.exit_code == 0
     assert "Nothing learned yet" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["ask", "spend last month"],
+        ["vendors"],
+        ["export", "--format", "csv"],
+    ],
+)
+def test_a_query_before_init_db_says_what_to_run(isolated_env, command):
+    """Not a forty-line SQLAlchemy traceback ending in "no such table".
+
+    ``isolated_env`` points at a temporary database but deliberately does not
+    create the schema, which is the state a new user is in before running
+    ``invoiceiq init-db``.
+    """
+    result = runner.invoke(app, command)
+
+    assert result.exit_code == 1
+    assert "init-db" in result.output
+    assert "Traceback" not in result.output
+    assert "OperationalError" not in result.output
+
+
+def test_ask_accepts_a_financial_year_written_without_the_prefix(cli_db):
+    """2026-27 used to raise "month must be in 1..12" from inside the query."""
+    result = runner.invoke(app, ["ask", "ITC available in 2026-27"])
+
+    assert result.exit_code == 0
+    assert "FY 2026-27" in result.output
