@@ -98,3 +98,112 @@ def test_image_is_loaded_as_a_single_page_needing_ocr(tmp_path):
     assert document.pages[0].words is None
     assert document.needs_ocr
     assert document.pages[0].source == "photo"
+
+
+# --- EXIF stripping -------------------------------------------------------
+#
+# The README promises uploads are "EXIF-stripped - phone photos carry GPS
+# coordinates". That was true only of the in-memory page image OCR reads; the
+# *stored* source file was the upload byte for byte, GPS and all, and deleting
+# the document was the only thing that ever removed it. These pin the promise.
+
+
+def _jpeg_with_gps() -> bytes:
+    import io
+
+    from PIL import Image
+    from PIL.TiffImagePlugin import IFDRational
+
+    img = Image.new("RGB", (120, 80), "white")
+    exif = img.getexif()
+    exif[0x010F] = "TestPhone"
+    exif[0x0110] = "Model X"
+    gps = exif.get_ifd(0x8825)
+    gps[1] = "N"
+    gps[2] = (IFDRational(19), IFDRational(4), IFDRational(0))
+    gps[3] = "E"
+    gps[4] = (IFDRational(72), IFDRational(52), IFDRational(0))
+    buffer = io.BytesIO()
+    img.save(buffer, "JPEG", exif=exif)
+    return buffer.getvalue()
+
+
+def test_gps_and_device_identity_are_removed_from_a_photo():
+    import io
+
+    from PIL import Image
+
+    from invoiceiq.ingest import strip_metadata
+
+    raw = _jpeg_with_gps()
+    before = Image.open(io.BytesIO(raw)).getexif()
+    assert before.get(0x010F) == "TestPhone"
+    assert dict(before.get_ifd(0x8825)), "fixture must actually carry GPS"
+
+    cleaned = strip_metadata(raw, "image/jpeg")
+    after = Image.open(io.BytesIO(cleaned)).getexif()
+
+    assert after.get(0x010F) is None
+    assert not dict(after.get_ifd(0x8825))
+    assert b"TestPhone" not in cleaned
+    assert Image.open(io.BytesIO(cleaned)).size == (120, 80)
+
+
+def test_orientation_is_applied_to_the_pixels_before_the_tag_is_dropped():
+    """Otherwise stripping metadata would silently rotate every portrait photo.
+
+    A landscape image tagged "rotate 90 CW" must come back portrait, with the
+    rotation baked into the pixels rather than left to a tag that is gone.
+    """
+    import io
+
+    from PIL import Image
+
+    from invoiceiq.ingest import strip_metadata
+
+    img = Image.new("RGB", (120, 60), "white")
+    for x in range(30):  # a black stripe down the left edge
+        for y in range(60):
+            img.putpixel((x, y), (0, 0, 0))
+    exif = img.getexif()
+    exif[0x0112] = 6  # Orientation: rotate 90 CW
+    buffer = io.BytesIO()
+    img.save(buffer, "JPEG", exif=exif)
+
+    result = Image.open(io.BytesIO(strip_metadata(buffer.getvalue(), "image/jpeg")))
+
+    assert result.size == (60, 120), "rotation was not applied to the pixels"
+    assert result.getexif().get(0x0112) is None
+    # The stripe has moved from the left edge to the top edge.
+    top_edge = sum(result.getpixel((x, 2))[0] for x in range(60)) / 60
+    assert top_edge < 64, "the dark stripe should now run along the top"
+
+
+def test_a_pdf_is_stored_byte_for_byte():
+    """Rewriting a PDF would risk the text layer the extractor depends on."""
+    from invoiceiq.ingest import strip_metadata
+
+    data = b"%PDF-1.4\n% not a real pdf, but it must come back untouched\n"
+    assert strip_metadata(data, "application/pdf") == data
+
+
+def test_a_png_stays_a_png():
+    import io
+
+    from PIL import Image
+
+    from invoiceiq.ingest import strip_metadata
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (10, 10), "red").save(buffer, "PNG")
+    cleaned = strip_metadata(buffer.getvalue(), "image/png")
+    assert Image.open(io.BytesIO(cleaned)).format == "PNG"
+
+
+def test_an_unreadable_upload_is_returned_rather_than_lost():
+    """A file PIL cannot re-encode is one the pipeline rejects anyway; storing
+    it unchanged keeps the failure diagnosable."""
+    from invoiceiq.ingest import strip_metadata
+
+    junk = b"not an image at all"
+    assert strip_metadata(junk, "image/jpeg") == junk

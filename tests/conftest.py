@@ -24,6 +24,11 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setenv("INVOICEIQ_STORAGE_DIR", str(tmp_path / "storage"))
     monkeypatch.setenv("INVOICEIQ_EAGER", "true")
     monkeypatch.setenv("INVOICEIQ_ENGINE", "rules")
+    # The suite must pass on the light install, which has no OCR backend. Every
+    # test so far uploaded PDFs, which take the text-layer shortcut and never
+    # reach OCR - so the paddle default went unnoticed until a test uploaded a
+    # photo and got "PaddleOCR needs the 'ocr' extra" instead of its assertion.
+    monkeypatch.setenv("INVOICEIQ_OCR_ENGINE", "none")
 
     from invoiceiq import config, storage
     from invoiceiq.db import session

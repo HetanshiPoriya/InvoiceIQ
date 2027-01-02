@@ -231,3 +231,40 @@ def test_a_duplicate_invoice_never_auto_approves(api_client, sample_pdf, broken_
     ).json()["documents"][0]["id"]
 
     assert api_client.get(f"/documents/{second}").json()["status"] != str(Status.AUTO_APPROVED)
+
+
+def test_an_uploaded_photo_is_stored_without_its_gps_coordinates(api_client):
+    """The end-to-end version: the gap was in what reached the disk.
+
+    ``_load_image`` always built the page image from raw pixels, so OCR never
+    saw EXIF and every unit test passed. What was stored under the document id
+    was the upload verbatim - an invoice photographed at home kept a home
+    address in a field nobody reads.
+    """
+    import io
+
+    from PIL import Image
+    from PIL.TiffImagePlugin import IFDRational
+
+    from invoiceiq.storage import get_storage
+
+    img = Image.new("RGB", (80, 60), "white")
+    exif = img.getexif()
+    exif[0x010F] = "TestPhone"
+    gps = exif.get_ifd(0x8825)
+    gps[1] = "N"
+    gps[2] = (IFDRational(19), IFDRational(4), IFDRational(0))
+    buffer = io.BytesIO()
+    img.save(buffer, "JPEG", exif=exif)
+    raw = buffer.getvalue()
+    assert b"TestPhone" in raw, "fixture must carry the tag we are testing for"
+
+    response = api_client.post("/documents", files={"files": ("holiday.jpg", raw, "image/jpeg")})
+    assert response.status_code == 202
+    document_id = response.json()["documents"][0]["id"]
+
+    stored = get_storage().path(document_id)
+    stored_bytes = stored.read_bytes()
+    assert b"TestPhone" not in stored_bytes
+    assert not dict(Image.open(stored).getexif().get_ifd(0x8825))
+    assert Image.open(stored).size == (80, 60), "the photo itself must survive"

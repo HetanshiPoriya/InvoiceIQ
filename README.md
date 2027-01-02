@@ -289,13 +289,14 @@ score after each stage; the ablation is more interesting than the final number.
 make test
 ```
 
-414 tests, no network, no GPU, no model weights required. They cover GSTIN
+421 tests, no network, no GPU, no model weights required. They cover GSTIN
 checksums and repair, amount and date parsing (Indian grouping, currency noise,
 O/0 confusion, day-first dates), lakh/crore amount-in-words in both directions,
 every GST rule, the correction solver, BIO decoding including the malformed
 sequences real models emit, line-item row clustering, ingestion and the
 text-layer shortcut, the full API lifecycle, Excel export correctness (numbers
-must be numbers), storage path safety, HSN-based categorisation, vendor memory
+must be numbers), storage path safety, EXIF/GPS stripping at both entry points (upload and
+email), HSN-based categorisation, vendor memory
 (including that it never overwrites a confident read), question parsing, email
 ingestion against an in-memory mailbox (including that a `../../etc/passwd.pdf`
 attachment cannot escape the storage directory), all four synthetic layouts
@@ -319,7 +320,9 @@ laptop and in CI.
 
 - **Real invoices are never committed.** `data/` is gitignored entirely.
 - Uploads are identified by **magic bytes**, stored under a **random id**, and
-  **EXIF-stripped** — phone photos carry GPS coordinates.
+  **EXIF-stripped before anything is written to disk** — phone photos carry GPS
+  coordinates. (This held only for the in-memory copy until recently; see
+  [docs/PRIVACY.md](docs/PRIVACY.md).)
 - `DELETE /documents/{id}` really deletes: rows, source file and page images.
 - The VLM engine **sends the document to a third party**. Synthetic or public
   invoices only.

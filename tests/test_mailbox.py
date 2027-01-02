@@ -219,3 +219,36 @@ def test_attachment_filename_never_reaches_the_filesystem(api_client, sample_pdf
     stored = store.path(report.accepted[0]).resolve()
     assert stored.name == "source.pdf"
     assert store.root.resolve() in stored.parents
+
+
+def test_an_emailed_photo_is_stored_without_its_gps_coordinates(api_client):
+    """An emailed photo carries the same EXIF an uploaded one does, and went
+    down a separate storage call that had the same gap."""
+    import io
+
+    from PIL import Image
+    from PIL.TiffImagePlugin import IFDRational
+
+    from invoiceiq.db import session_scope
+    from invoiceiq.storage import get_storage
+
+    img = Image.new("RGB", (80, 60), "white")
+    exif = img.getexif()
+    exif[0x010F] = "TestPhone"
+    gps = exif.get_ifd(0x8825)
+    gps[1] = "N"
+    gps[2] = (IFDRational(19), IFDRational(4), IFDRational(0))
+    buffer = io.BytesIO()
+    img.save(buffer, "JPEG", exif=exif)
+    raw = buffer.getvalue()
+    assert b"TestPhone" in raw
+
+    mailbox = FakeMailbox([message_with([("bill.jpg", raw, ("image", "jpeg"))])])
+    store = get_storage()
+    with session_scope() as session:
+        report = ingest_mailbox(mailbox, session, store)
+
+    assert report.ingested == 1
+    stored = store.path(report.accepted[0])
+    assert b"TestPhone" not in stored.read_bytes()
+    assert not dict(Image.open(stored).getexif().get_ifd(0x8825))

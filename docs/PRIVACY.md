@@ -24,9 +24,27 @@ companies. This page is the contract this project holds itself to.
   name containing path separators is how a service ends up writing outside its
   own directory. `LocalStorage` rejects any id that is not a plain identifier,
   and there is a test for it.
-- **EXIF is stripped** from photos after the orientation tag has been honoured.
-  Phone pictures carry GPS coordinates; an invoice photo should not leak where
-  it was taken.
+- **EXIF is stripped** from photos, on the way in, before anything is written
+  to disk - in `ingest.strip_metadata`, called by both the upload route and the
+  mailbox poller. Phone pictures carry GPS coordinates; an invoice photo should
+  not leak where it was taken.
+
+  This was wrong until recently, in a way worth recording. The page image OCR
+  reads has always been rebuilt from raw pixels, so no EXIF ever reached the
+  extractor and every test passed - but the *stored* source file was the upload
+  byte for byte, GPS and device identity included, and deleting the document
+  was the only thing that removed it. A guarantee that holds for the copy you
+  process and not the copy you keep is not a guarantee. There are now tests at
+  both entry points that upload a GPS-tagged JPEG and assert the bytes on disk
+  no longer carry it.
+
+  Two consequences: the orientation tag is applied to the pixels before being
+  discarded, or stripping metadata would silently rotate every portrait photo;
+  and the stored JPEG is a quality-95 re-encode rather than the original file,
+  which is the price of removing the metadata. The digest used for duplicate
+  detection is taken from the original bytes, before stripping, so
+  deduplication is unaffected. PDFs pass through untouched - they carry no
+  EXIF, and rewriting one risks the text layer the extractor depends on.
 
 ## Deletion
 

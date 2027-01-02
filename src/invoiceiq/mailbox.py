@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from invoiceiq.config import get_settings
 from invoiceiq.document import UnreadableDocument
-from invoiceiq.ingest import check_file, file_digest
+from invoiceiq.ingest import check_file, file_digest, strip_metadata
 
 if TYPE_CHECKING:  # imaplib is imported lazily in ImapMailbox.__enter__
     import imaplib
@@ -181,7 +181,8 @@ def ingest_attachment(attachment: Attachment, session, store, engine: str | None
         size_bytes=len(attachment.data),
     )
     suffix = ".pdf" if mime_type == "application/pdf" else ".img"
-    store.save(document.id, attachment.data, suffix=suffix)
+    # An emailed photo carries the same EXIF an uploaded one does.
+    store.save(document.id, strip_metadata(attachment.data, mime_type), suffix=suffix)
     session.commit()
 
     dispatch_processing(document.id, engine)

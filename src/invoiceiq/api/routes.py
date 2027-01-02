@@ -15,7 +15,7 @@ from invoiceiq.config import get_settings
 from invoiceiq.db import repo
 from invoiceiq.document import UnreadableDocument
 from invoiceiq.engines import ENGINE_NAMES, available_engines
-from invoiceiq.ingest import check_file, file_digest
+from invoiceiq.ingest import check_file, file_digest, strip_metadata
 from invoiceiq.schema import InvoiceResult, Status
 from invoiceiq.storage import LocalStorage
 
@@ -100,7 +100,8 @@ async def upload_documents(
             size_bytes=len(data),
         )
         suffix = ".pdf" if mime_type == "application/pdf" else ".img"
-        store.save(document.id, data, suffix=suffix)
+        # Strip EXIF before the photo touches the disk, not after.
+        store.save(document.id, strip_metadata(data, mime_type), suffix=suffix)
         session.commit()
 
         dispatch_processing(document.id, engine)
