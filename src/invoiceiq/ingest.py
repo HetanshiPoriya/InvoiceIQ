@@ -129,13 +129,17 @@ def load_document(path: str | Path, document_id: str = "local") -> Document:
         sha256=file_digest(data),
         mime_type=mime,
     )
-    doc.pages = _load_pdf(path) if mime == "application/pdf" else _load_image(path)
+    if mime == "application/pdf":
+        doc.pages, doc.pages_dropped = _load_pdf(path)
+    else:
+        doc.pages = _load_image(path)
     if not doc.pages:
         raise UnreadableDocument(f"{path.name}: no pages could be rendered")
     return doc
 
 
-def _load_pdf(path: Path) -> list[Page]:
+def _load_pdf(path: Path) -> tuple[list[Page], int]:
+    """Returns the pages read and the number skipped past max_pages."""
     try:
         import pdfplumber
         import pypdfium2 as pdfium
@@ -151,7 +155,15 @@ def _load_pdf(path: Path) -> list[Page]:
     try:
         pdf_render = pdfium.PdfDocument(str(path))
         with pdfplumber.open(str(path)) as pdf:
-            n = min(len(pdf.pages), settings.ingest.max_pages)
+            total_pages = len(pdf.pages)
+            n = min(total_pages, settings.ingest.max_pages)
+            if total_pages > n:
+                logger.warning(
+                    "%s: %d pages, reading the first %d (ingest.max_pages)",
+                    path.name,
+                    total_pages,
+                    n,
+                )
             for i in range(n):
                 plumber_page = pdf.pages[i]
                 image = pdf_render[i].render(scale=scale).to_pil().convert("RGB")
@@ -190,7 +202,7 @@ def _load_pdf(path: Path) -> list[Page]:
         raise
     except Exception as exc:  # corrupt or encrypted PDF
         raise UnreadableDocument(f"{path.name}: could not read PDF ({exc})") from exc
-    return pages
+    return pages, max(total_pages - n, 0)
 
 
 def _load_image(path: Path) -> list[Page]:

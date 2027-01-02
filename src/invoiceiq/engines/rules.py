@@ -80,9 +80,15 @@ BUYER_LINE_KEYWORDS = (
     "recipient",
     "customer",
     "party",
-    "place of supply",
     "sold to",
 )
+# "Place of supply" is deliberately NOT here. It is a tax attribute printed in
+# the header, not a heading for the recipient's address block, and it was
+# opening a BUYER_BLOCK_LINES-long buyer block. On the common layout that
+# prints it above the supplier's GSTIN, the supplier's own GSTIN was then
+# attributed to the buyer and vendor_gstin came back empty - the exact error
+# the block tracking exists to prevent. Every synthetic invoice happens to
+# print it below the GSTIN, so the corpus scored 1.000 throughout.
 #: Labels introducing the recipient's name. Ordered longest-first so
 #: "billed to" is not matched as "bill to" with a stray "ed to" left behind.
 BUYER_NAME_LABELS = (

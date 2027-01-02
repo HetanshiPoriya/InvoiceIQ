@@ -207,3 +207,42 @@ def test_an_unreadable_upload_is_returned_rather_than_lost():
 
     junk = b"not an image at all"
     assert strip_metadata(junk, "image/jpeg") == junk
+
+
+def test_pages_past_the_cap_are_reported_not_silently_dropped(tmp_path, monkeypatch):
+    """ingest.max_pages truncated without telling anyone.
+
+    A long document lost its later pages, the line items on them never
+    appeared, the totals then failed to reconcile, and the reviewer was told
+    the arithmetic was wrong about a document that had only been partly read.
+    """
+    import pypdfium2 as pdfium
+    from pdf_builder import build_pdf
+
+    from invoiceiq.config import get_settings
+    from invoiceiq.ingest import load_document
+
+    monkeypatch.setenv("INVOICEIQ_MAX_PAGES", "3")
+    get_settings.cache_clear()
+    try:
+        parts = [
+            build_pdf([(40, 50, f"Page {i + 1}", 11)], tmp_path / f"p{i}.pdf") for i in range(5)
+        ]
+        merged = pdfium.PdfDocument.new()
+        for part in parts:
+            merged.import_pages(pdfium.PdfDocument(str(part)))
+        long_pdf = tmp_path / "long.pdf"
+        merged.save(str(long_pdf))
+
+        document = load_document(str(long_pdf))
+
+        assert len(document.pages) == 3
+        assert document.pages_dropped == 2
+    finally:
+        get_settings.cache_clear()
+
+
+def test_a_document_within_the_cap_reports_nothing_dropped(sample_pdf):
+    from invoiceiq.ingest import load_document
+
+    assert load_document(str(sample_pdf)).pages_dropped == 0

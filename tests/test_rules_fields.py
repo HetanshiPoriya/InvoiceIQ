@@ -154,3 +154,84 @@ def test_round_off_is_read_with_its_sign(tmp_path):
     assert str(result.normalized.total) == "3304.00"
     # The correct total must survive: nothing should have been "corrected".
     assert [c.field for c in result.corrections if c.field == "total"] == []
+
+
+def _gstin_attribution(tmp_path, lines):
+    """Run the rules engine over a small page and report the two GSTINs."""
+    from pdf_builder import build_pdf
+
+    from invoiceiq.engines.rules import RulesEngine
+    from invoiceiq.ingest import load_document
+
+    path = build_pdf(lines, tmp_path / "gstin.pdf")
+    extraction = RulesEngine().extract(load_document(str(path)).pages)
+    return (
+        extraction.vendor_gstin.value if extraction.vendor_gstin else None,
+        extraction.buyer_gstin.value if extraction.buyer_gstin else None,
+    )
+
+
+VENDOR = "27AAPFU0939F1ZV"
+BUYER = "29AABCU9603R1ZM"
+
+
+def test_place_of_supply_above_the_gstin_does_not_steal_it(tmp_path):
+    """ "Place of supply" used to open a four-line buyer block.
+
+    It is a tax attribute printed in the header, not a heading for the
+    recipient's address block. On the common layout that prints it above the
+    supplier's GSTIN, the supplier's own GSTIN was attributed to the buyer and
+    vendor_gstin came back empty - the exact error the block tracking exists to
+    prevent, and the one the code calls the worst possible here, because a
+    buyer's GSTIN passes every checksum and would silently authorise a wrong
+    ITC claim. Every synthetic invoice prints it below the GSTIN, so the corpus
+    scored 1.000 throughout.
+    """
+    vendor, buyer = _gstin_attribution(
+        tmp_path,
+        [
+            (40, 50, "APEX PAPER AND SONS", 14),
+            (40, 70, "Place of Supply: Maharashtra (27)", 9),
+            (40, 90, f"GSTIN: {VENDOR}", 9),
+            (360, 300, "Grand Total", 10),
+            (505, 300, "2950.00", 10),
+        ],
+    )
+
+    assert vendor == VENDOR
+    assert buyer is None
+
+
+def test_a_bill_to_block_still_claims_the_second_gstin(tmp_path):
+    """The case the block tracking was added for must keep working."""
+    vendor, buyer = _gstin_attribution(
+        tmp_path,
+        [
+            (40, 50, "APEX PAPER AND SONS", 14),
+            (40, 70, f"GSTIN: {VENDOR}", 9),
+            (40, 130, "Bill To:", 9),
+            (40, 150, "Zenith Retail Private Limited", 9),
+            (40, 170, f"GSTIN: {BUYER}", 9),
+        ],
+    )
+
+    assert vendor == VENDOR
+    assert buyer == BUYER
+
+
+def test_place_of_supply_inside_a_bill_to_block_does_not_break_it(tmp_path):
+    """It often is printed inside the recipient's block; the block must hold."""
+    vendor, buyer = _gstin_attribution(
+        tmp_path,
+        [
+            (40, 50, "APEX PAPER AND SONS", 14),
+            (40, 70, f"GSTIN: {VENDOR}", 9),
+            (40, 130, "Bill To:", 9),
+            (40, 150, "Zenith Retail Private Limited", 9),
+            (40, 170, "Place of Supply: Karnataka (29)", 9),
+            (40, 190, f"GSTIN: {BUYER}", 9),
+        ],
+    )
+
+    assert vendor == VENDOR
+    assert buyer == BUYER

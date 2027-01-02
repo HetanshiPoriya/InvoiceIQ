@@ -94,6 +94,11 @@ class Document:
     pages: list[Page] = field(default_factory=list)
     sha256: str | None = None
     mime_type: str | None = None
+    # Pages past ingest.max_pages that were not loaded. Dropping them quietly
+    # is the worst option: their line items simply never appear, the totals
+    # then fail to reconcile, and the reviewer is told the arithmetic is wrong
+    # with no hint that part of the document was never read.
+    pages_dropped: int = 0
 
     def __len__(self) -> int:
         return len(self.pages)

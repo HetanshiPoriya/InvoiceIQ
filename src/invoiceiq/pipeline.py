@@ -23,7 +23,7 @@ from invoiceiq.ocr import get_ocr_engine
 from invoiceiq.postprocess.bbox_match import attach_bboxes
 from invoiceiq.postprocess.normalize import normalize
 from invoiceiq.preprocess import preprocess
-from invoiceiq.schema import Correction, InvoiceResult, Status
+from invoiceiq.schema import Correction, InvoiceResult, Severity, Status, ValidationIssue
 from invoiceiq.scoring import decide_status, needs_vlm_fallback
 from invoiceiq.validation import apply_corrections, validate
 
@@ -84,6 +84,23 @@ def process_document(
     categorize_invoice(invoice)
 
     issues = validate(invoice)
+    if document.pages_dropped:
+        # A WARNING, not an ERROR: the pages that were read may well hold a
+        # complete invoice. But if the totals do not reconcile, this is the
+        # first thing the reviewer should see, rather than being told the
+        # arithmetic is wrong about a document that was only partly read.
+        issues.append(
+            ValidationIssue(
+                rule="PAGES_TRUNCATED",
+                severity=Severity.WARNING,
+                message=(
+                    f"Only the first {len(document.pages)} pages were read; "
+                    f"{document.pages_dropped} more were skipped "
+                    f"(ingest.max_pages). Line items on them are missing."
+                ),
+                fields=["line_items"],
+            )
+        )
     confidence, status = decide_status(extraction, issues)
 
     use_fallback = fallback if fallback is not None else settings.vlm_fallback_enabled

@@ -215,3 +215,60 @@ def test_vendor_gstin_is_still_read_when_it_is_present(sample_pdf):
     result = process_document(sample_pdf)
     assert result.normalized.vendor_gstin == "27AAPFU0939F1ZV"
     assert result.normalized.buyer_gstin == "27AACCA1234F1Z8"
+
+
+def test_a_truncated_document_warns_the_reviewer(tmp_path, monkeypatch):
+    """Pages dropped at the cap must reach the review UI as an issue.
+
+    Without it the reviewer sees "the totals do not add up" on a document whose
+    later pages were never read, with nothing connecting the two. A WARNING,
+    not an ERROR: the pages that were read may hold a complete invoice.
+    """
+    import pypdfium2 as pdfium
+    from pdf_builder import build_pdf
+
+    from invoiceiq.config import get_settings
+    from invoiceiq.pipeline import process_document
+
+    monkeypatch.setenv("INVOICEIQ_MAX_PAGES", "2")
+    monkeypatch.setenv("INVOICEIQ_OCR_ENGINE", "none")
+    get_settings.cache_clear()
+    try:
+        parts = [
+            build_pdf(
+                [
+                    (40, 50, "SHREE GANESH TRADERS", 14),
+                    (40, 70, "GSTIN: 27AAPFU0939F1ZV", 9),
+                    (380, 50, "Invoice No: 77", 9),
+                    (380, 64, "Date: 14-12-2026", 9),
+                    (360, 300, "Grand Total", 10),
+                    (505, 300, "2500.00", 10),
+                ]
+                if i == 0
+                else [(40, 50, f"Annexure {i}", 11)],
+                tmp_path / f"p{i}.pdf",
+            )
+            for i in range(4)
+        ]
+        merged = pdfium.PdfDocument.new()
+        for part in parts:
+            merged.import_pages(pdfium.PdfDocument(str(part)))
+        long_pdf = tmp_path / "long.pdf"
+        merged.save(str(long_pdf))
+
+        result = process_document(str(long_pdf), document_id="truncated")
+
+        truncation = [i for i in result.issues if i.rule == "PAGES_TRUNCATED"]
+        assert len(truncation) == 1
+        assert truncation[0].severity == "WARNING"
+        assert "2 more were skipped" in truncation[0].message
+        assert result.pages == 2
+    finally:
+        get_settings.cache_clear()
+
+
+def test_a_short_document_carries_no_truncation_warning(sample_pdf):
+    from invoiceiq.pipeline import process_document
+
+    result = process_document(str(sample_pdf), document_id="short")
+    assert not [i for i in result.issues if i.rule == "PAGES_TRUNCATED"]

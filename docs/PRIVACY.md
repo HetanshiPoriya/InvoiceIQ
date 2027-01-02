@@ -19,7 +19,13 @@ companies. This page is the contract this project holds itself to.
 
 - File type is determined by **magic bytes**, never by the filename. An uploaded
   name is attacker-controlled; the first bytes of the file are not.
-- Size and page count are capped (`configs/settings.yaml`).
+- Size and page count are capped (`configs/settings.yaml`). A document over
+  `ingest.max_pages` is read up to the cap rather than rejected, and the pages
+  that were skipped are reported as a `PAGES_TRUNCATED` warning on the result.
+  Dropping them quietly was worse than either: the line items on them simply
+  never appeared, the totals then failed to reconcile, and the reviewer was
+  told the arithmetic was wrong about a document that had only been partly
+  read.
 - Files are stored under a **random document id**, never the user's filename - a
   name containing path separators is how a service ends up writing outside its
   own directory. `LocalStorage` rejects any id that is not a plain identifier,

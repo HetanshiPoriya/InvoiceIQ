@@ -289,14 +289,15 @@ score after each stage; the ablation is more interesting than the final number.
 make test
 ```
 
-444 tests, no network, no GPU, no model weights required. They cover GSTIN
+451 tests, no network, no GPU, no model weights required. They cover GSTIN
 checksums and repair, amount and date parsing (Indian grouping, currency noise,
 O/0 confusion, day-first dates), lakh/crore amount-in-words in both directions,
 every GST rule, the correction solver, BIO decoding including the malformed
 sequences real models emit, line-item row clustering, ingestion and the
 text-layer shortcut, the full API lifecycle, Excel export correctness (numbers
 must be numbers), storage path safety, EXIF/GPS stripping at both entry points (upload and
-email), HSN-based categorisation, vendor memory
+email), GSTIN attribution between supplier and recipient across four header
+layouts, page-cap truncation being reported rather than silent, HSN-based categorisation, vendor memory
 (including that it never overwrites a confident read), question parsing (including that an impossible period such as
 `2026-13` cannot take the endpoint down), email
 ingestion against an in-memory mailbox (including that a `../../etc/passwd.pdf`
