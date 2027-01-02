@@ -271,7 +271,15 @@ def make_invoice(rng: random.Random, index: int = 0) -> GeneratedInvoice:
 
     # One rate per invoice most of the time: mixed-rate invoices exist but are
     # the minority, and keeping them rare matches reality.
-    items = [make_item(rng, rates) for _ in range(rng.randint(1, 11))]
+    #
+    # One invoice in eight is long enough to need a second page. Those are the
+    # only documents in the corpus with more than one page, and page
+    # coordinates restart at the top of each: anything that groups words by
+    # vertical position has to know which page each came from, and for as long
+    # as every invoice fitted on one page the corpus could not tell whether it
+    # did. It did not - page two's rows were being laid on page one's.
+    item_count = rng.randint(19, 34) if rng.random() < 0.125 else rng.randint(1, 11)
+    items = [make_item(rng, rates) for _ in range(item_count)]
     if rng.random() < 0.8:
         single_rate = items[0].tax_rate
         for item in items:

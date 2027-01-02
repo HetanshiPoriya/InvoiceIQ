@@ -186,34 +186,48 @@ def tag_words(words: list[Word], record: dict[str, Any]) -> list[str]:
     return tags
 
 
-def load_words(path: Path) -> tuple[list[Word], int, int]:
-    """Words and page size from a rendered PDF's text layer."""
+def load_pages(path: Path) -> list[tuple[list[Word], int, int]]:
+    """Words and page size for every page of a rendered PDF's text layer.
+
+    Reading page one alone was fine while the generator made nothing longer,
+    but an invoice whose item table runs over carries its totals on the last
+    page. Tagging only the first page left those documents with no TOTAL,
+    SUBTOTAL or tax labels at all - which teaches the model that invoices of
+    that shape simply have no total. LayoutLMv3 takes one page image at a
+    time, so each page becomes its own example.
+    """
     import pdfplumber
     import pypdfium2 as pdfium
 
     renderer = pdfium.PdfDocument(str(path))
-    image = renderer[0].render(scale=200 / 72).to_pil()
+    pages = []
     with pdfplumber.open(str(path)) as pdf:
-        page = pdf.pages[0]
-        scale = image.width / max(float(page.width), 1.0)
-        words = [
-            Word(
-                text=w["text"],
-                bbox=[
-                    int(w["x0"] * scale),
-                    int(w["top"] * scale),
-                    int(w["x1"] * scale),
-                    int(w["bottom"] * scale),
-                ],
-                conf=1.0,
-            )
-            for w in page.extract_words(keep_blank_chars=False, use_text_flow=True)
-        ]
-    return words, image.width, image.height
+        for index, page in enumerate(pdf.pages):
+            image = renderer[index].render(scale=200 / 72).to_pil()
+            scale = image.width / max(float(page.width), 1.0)
+            words = [
+                Word(
+                    text=w["text"],
+                    bbox=[
+                        int(w["x0"] * scale),
+                        int(w["top"] * scale),
+                        int(w["x1"] * scale),
+                        int(w["bottom"] * scale),
+                    ],
+                    conf=1.0,
+                )
+                for w in page.extract_words(keep_blank_chars=False, use_text_flow=True)
+            ]
+            pages.append((words, image.width, image.height))
+    return pages
 
 
 def prepare(input_dir: Path, out_dir: Path, limit: int | None = None) -> int:
-    """Convert generated invoices into LayoutLMv3 training examples."""
+    """Convert generated invoices into LayoutLMv3 training examples.
+
+    ``limit`` counts documents; the return value counts examples, which is
+    larger when any document runs to more than one page.
+    """
     from invoiceiq.ocr.reading_order import sort_reading_order
 
     ground_truth = input_dir / "ground_truth.jsonl"
@@ -221,7 +235,8 @@ def prepare(input_dir: Path, out_dir: Path, limit: int | None = None) -> int:
         raise SystemExit(f"No ground_truth.jsonl in {input_dir}. Run synth/generate.py first.")
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    written = 0
+    written = 0  # documents
+    examples = 0  # pages: one training example each
     unmatched: dict[str, int] = {}
 
     with (
@@ -240,49 +255,67 @@ def prepare(input_dir: Path, out_dir: Path, limit: int | None = None) -> int:
                 continue  # HTML-only run: no text layer to read
 
             try:
-                words, width, height = load_words(pdf_path)
+                pages = load_pages(pdf_path)
             except Exception as exc:
                 print(f"  line {line_number}: could not read {pdf_path.name} ({exc})")
                 continue
-            words = sort_reading_order(words)
-            tags = tag_words(words, record)
+
+            tagged = []
+            for number, (words, width, height) in enumerate(pages, start=1):
+                words = sort_reading_order(words)
+                tagged.append((number, words, tag_words(words, record), width, height))
 
             # Track which fields we failed to locate: a field that never matches
             # is a silent labelling bug, and it would quietly teach the model
-            # that the field does not exist.
+            # that the field does not exist. A field counts as found when any
+            # page of the document carries it - a total belongs on the last
+            # page only, and is not missing from the pages before it.
+            found = {tag for _, _, tags, _, _ in tagged for tag in tags}
             for spec in get_labels().header_fields:
-                if candidate_values(spec["name"], record) and f"B-{spec['label']}" not in tags:
+                if candidate_values(spec["name"], record) and f"B-{spec['label']}" not in found:
                     unmatched[spec["name"]] = unmatched.get(spec["name"], 0) + 1
 
-            sink.write(
-                json.dumps(
-                    {
-                        "id": record["document_id"],
-                        "image_path": str(pdf_path.resolve()),
-                        "words": [w.text for w in words],
-                        "bboxes": [w.normalized_bbox(width, height) for w in words],
-                        "tags": tags,
-                        "width": width,
-                        "height": height,
-                        "template": record.get("template"),
-                        "theme": record.get("theme"),
-                        "vendor_gstin": record.get("vendor_gstin"),
-                    },
-                    ensure_ascii=False,
+            for number, words, tags, width, height in tagged:
+                # Single-page documents keep the bare document id, so ids in an
+                # existing split file still line up.
+                example_id = (
+                    record["document_id"]
+                    if len(tagged) == 1
+                    else f"{record['document_id']}#p{number}"
                 )
-                + "\n"
-            )
+                sink.write(
+                    json.dumps(
+                        {
+                            "id": example_id,
+                            "document_id": record["document_id"],
+                            "page": number,
+                            "page_count": len(tagged),
+                            "image_path": str(pdf_path.resolve()),
+                            "words": [w.text for w in words],
+                            "bboxes": [w.normalized_bbox(width, height) for w in words],
+                            "tags": tags,
+                            "width": width,
+                            "height": height,
+                            "template": record.get("template"),
+                            "theme": record.get("theme"),
+                            "vendor_gstin": record.get("vendor_gstin"),
+                        },
+                        ensure_ascii=False,
+                    )
+                    + "\n"
+                )
             written += 1
+            examples += len(tagged)
 
     (out_dir / "labels.json").write_text(
         json.dumps(get_labels().bio_labels, indent=2), encoding="utf-8"
     )
-    print(f"Wrote {written} examples to {out_dir / 'dataset.jsonl'}")
+    print(f"Wrote {examples} examples from {written} documents to {out_dir / 'dataset.jsonl'}")
     if unmatched:
         print("\nFields that could not be located in the text layer (check these):")
         for name, count in sorted(unmatched.items(), key=lambda kv: -kv[1]):
             print(f"  {name:20} {count:5d} / {written}")
-    return written
+    return examples
 
 
 def main() -> int:

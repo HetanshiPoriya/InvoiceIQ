@@ -102,17 +102,33 @@ the layout dropped header F1 to 0.991 and named the remaining field
 (`vendor_address`, recall 0.800 - exactly the 80 two-up documents), which is
 the whole point of having a corpus that can fail.
 
-A blind spot the generator still has: **every synthetic invoice is one page.**
-`simple_pdf.write_pdf` writes a single page and the Jinja2 templates fit on
-one, so nothing in the corpus has a second page - and page coordinates restart
-at the top of each one. Three separate assumptions were wrong at once: lines
-were grouped by vertical centre with no page term, so page two's item rows were
-interleaved word by word with the supplier's name on page one; the item table's
-bounding box was computed across the whole document, so one page's y-range also
-selected whatever sat in that band on the next; and a continuation note inside
-the table's box was read as a line item. `tests/test_multipage.py` builds a
-two-page invoice with pypdfium2 and covers all three, but the generator itself
-still cannot produce one.
+The same blind spot applied to page count, and was closed the same way.
+Every synthetic invoice used to be one page, because `simple_pdf.write_pdf`
+wrote one - and page coordinates restart at the top of each page. Three
+separate assumptions were wrong at once: lines were grouped by vertical centre
+with no page term, so page two's item rows were interleaved word by word with
+the supplier's name on page one; the item table's bounding box was computed
+across the whole document, so one page's y-range also selected whatever sat in
+that band on the next; and a continuation note inside the table's box was read
+as a line item.
+
+`write_pdf` now takes any number of pages, and `invoice_pages` splits an item
+table at `ROWS_PER_PAGE = 18`, repeating the column headings and a compact
+continuation header - supplier, invoice number, date, GSTIN, `Page N of M` -
+and printing `Continued on page N of M` where the totals would otherwise sit.
+`generate.py` gives one invoice in eight enough items to run over, so a 400
+document corpus is about 345 single-page and 55 two-page. `tests/test_multipage.py`
+covers the three extraction bugs directly with a pypdfium2 fixture.
+
+Making the corpus multi-page immediately found a fourth bug, in the training
+data rather than the extractor: `prepare_layoutlm.load_words` read
+`pdf.pages[0]` only, so every invoice whose totals had moved to page two was
+labelled with no `TOTAL`, `SUBTOTAL` or tax tags at all - silently teaching a
+token classifier that invoices of that shape have no total. It now emits one
+example per page (`id` gains a `#p2` suffix, with `document_id`, `page` and
+`page_count` alongside), and the trainer renders the page each example names
+instead of always page one. A field counts as unmatched only when *no* page of
+the document carries it, since a total belongs on the last page alone.
 
 ### The generator checks itself against the validator
 

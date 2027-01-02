@@ -98,7 +98,11 @@ def build_dataset(examples: list[dict], processor, label2id: dict[str, int], max
             row = self.rows[index]
             path = Path(row["image_path"])
             if path.suffix.lower() == ".pdf":
-                image = pdfium.PdfDocument(str(path))[0].render(scale=200 / 72).to_pil()
+                # Page 1 unless the example says otherwise: a document that
+                # spans pages contributes one example per page, and pairing
+                # page 2's words with page 1's image trains on a mismatch.
+                page = int(row.get("page", 1)) - 1
+                image = pdfium.PdfDocument(str(path))[page].render(scale=200 / 72).to_pil()
             else:
                 from PIL import Image
 

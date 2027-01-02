@@ -91,10 +91,11 @@ appears in train, and all 400 pass every validation rule at generation time.
 
 | Engine | Header field F1 | Line-item F1 | Doc exact match | Validation pass | Median latency/page |
 |---|---|---|---|---|---|
-| Rules baseline | **1.000** | **1.000** | **100.0%** | **100.0%** | ~110 ms |
+| Rules baseline | **1.000** | **1.000** | **100.0%** | **100.0%** | ~155 ms |
 
-Latency is per page on one CPU core and moved between 46 ms and 201 ms across
-runs on the same machine - the spread is what else that machine was doing, not
+Latency is per page on one CPU core and moved between 46 ms and 216 ms across
+runs on the same machine (the high end was measured with the test suite running
+beside it) - the spread is what else that machine was doing, not
 anything about the pipeline. Treat it as an order of magnitude rather than a
 measurement: it is "fast enough that OCR dominates", not a benchmark.
 
@@ -134,6 +135,12 @@ the figure:
   0.991 and pointed straight at `vendor_address` (recall 0.800, exactly the 80
   two-up documents). A score of 1.000 is only as strong as the variety behind
   it; this one is now stronger than the identical-looking number before it.
+  Making the corpus multi-page did the same thing twice more: once to the
+  extractor, and once to `vendor_address` and `buyer_name` at 0.998 - a single
+  document whose supplier address ran wider than the heading above it, so a
+  column boundary taken from the heading line put its PIN code in the
+  recipient's column. Columns are now matched to the nearest heading column
+  per line rather than to one fixed boundary.
 - **Threshold tuning is degenerate here.** With zero errors in the test set,
   the precision/coverage curve resolves to threshold 0.0 at coverage 1.0:
   there is nothing to trade off. Experiment E6 needs real invoices to mean

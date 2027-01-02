@@ -42,15 +42,7 @@ def _text_width(text: str, size: float) -> float:
     return sum(0.78 if ch.isupper() else 0.28 if ch in ".,:;'|! " else 0.52 for ch in text) * size
 
 
-def write_pdf(lines: list[Line], path: Path | str) -> Path:
-    """Write positioned text to a single-page PDF.
-
-    Two fonts are embedded by reference (Helvetica and Helvetica-Bold), which
-    are base-14 fonts every reader already has, so nothing needs shipping.
-    """
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-
+def _content_stream(lines: list[Line]) -> bytes:
     parts = ["BT"]
     for x, y, text, size, bold in lines:
         if text is None or str(text) == "":
@@ -60,19 +52,56 @@ def write_pdf(lines: list[Line], path: Path | str) -> Path:
         parts.append(f"/{font} {size:g} Tf 1 0 0 1 {x:g} {PAGE_HEIGHT - y:g} Tm")
         parts.append(f"({_escape(str(text))}) Tj")
     parts.append("ET")
-    stream = "\n".join(parts).encode("latin-1", "replace")
+    return "\n".join(parts).encode("latin-1", "replace")
+
+
+def write_pdf(lines: list[Line] | list[list[Line]], path: Path | str) -> Path:
+    """Write positioned text to a PDF, one page or several.
+
+    Pass a list of lines for one page, or a list of those for several. Page
+    coordinates restart at the top of each page, which is the whole reason
+    multi-page output matters here: code that groups words by vertical position
+    has to know which page each one came from, and a corpus of single-page
+    documents can never show that it does.
+
+    Two fonts are embedded by reference (Helvetica and Helvetica-Bold), which
+    are base-14 fonts every reader already has, so nothing needs shipping.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    pages: list[list[Line]] = (
+        list(lines)  # type: ignore[arg-type]
+        if lines and isinstance(lines[0], list)
+        else [list(lines)]  # type: ignore[arg-type]
+    )
+
+    # Object numbering: 1 catalog, 2 page tree, then a Page and a Contents for
+    # each page, then the two fonts last.
+    first_page_object = 3
+    font_regular = first_page_object + 2 * len(pages)
+    font_bold = font_regular + 1
+    kids = " ".join(f"{first_page_object + 2 * i} 0 R" for i in range(len(pages)))
 
     objects: list[bytes] = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        (
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_WIDTH:g} {PAGE_HEIGHT:g}] "
-            f"/Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>"
-        ).encode("latin-1"),
-        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>".encode("latin-1"),
     ]
+    for index, page_lines in enumerate(pages):
+        stream = _content_stream(page_lines)
+        contents = first_page_object + 2 * index + 1
+        objects.append(
+            (
+                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_WIDTH:g} {PAGE_HEIGHT:g}] "
+                f"/Resources << /Font << /F1 {font_regular} 0 R /F2 {font_bold} 0 R >> >> "
+                f"/Contents {contents} 0 R >>"
+            ).encode("latin-1")
+        )
+        objects.append(
+            b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream"
+        )
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
 
     out = bytearray(b"%PDF-1.4\n")
     offsets: list[int] = []
@@ -112,16 +141,51 @@ def _money_row(
     ]
 
 
-def invoice_lines(record: dict[str, Any], layout: str = "classic") -> list[Line]:
-    """Lay out one invoice record. ``layout`` picks one of five geometries.
+def invoice_lines(
+    record: dict[str, Any],
+    layout: str = "classic",
+    *,
+    page: int = 1,
+    page_count: int = 1,
+    totals: bool = True,
+) -> list[Line]:
+    """Lay out one page of an invoice record. ``layout`` picks one of five
+    geometries.
 
     The layouts differ in where the supplier block, the metadata block and the
     item columns sit, because a split grouped by vendor is only meaningful if
     the templates really do look different to the extractor.
+
+    Pages after the first carry a compact continuation header and repeat the
+    item table's column headings, which is what a real continuation page does -
+    and what per-page table detection needs in order to find the rows at all.
     """
     get = record.get
     lines: list[Line] = []
     right = PAGE_WIDTH - MARGIN
+
+    if page > 1:
+        # --- Continuation page header ---------------------------------------
+        lines += [
+            (MARGIN, 48, get("vendor_name", ""), 10, True),
+            (MARGIN, 64, f"Invoice No: {get('invoice_number', '')}", 8.5, False),
+            # The date belongs here too: a continuation page that does not
+            # carry it leaves the extractor - and a token classifier trained
+            # page by page - with no date on that page at all.
+            (MARGIN + 190, 64, f"Date: {get('invoice_date_display', '')}", 8.5, False),
+            (
+                right - _text_width(f"Page {page} of {page_count}", 8.5),
+                64,
+                f"Page {page} of {page_count}",
+                8.5,
+                False,
+            ),
+            (MARGIN, 80, f"GSTIN: {get('vendor_gstin', '')}", 8.5, False),
+        ]
+        body_top = 104.0
+        return lines + _invoice_body(
+            record, layout, body_top, right, page=page, page_count=page_count, totals=totals
+        )
 
     # --- Header: who is selling, and the document's own identifiers ---------
     if layout == "modern":
@@ -208,6 +272,25 @@ def invoice_lines(record: dict[str, Any], layout: str = "classic") -> list[Line]
         lines += [(380, body_top, f"Place of Supply: {get('place_of_supply')}", 9, False)]
     lines += [(380, body_top + 14, "Reverse Charge: No", 9, False)]
 
+    return lines + _invoice_body(
+        record, layout, body_top, right, page=page, page_count=page_count, totals=totals
+    )
+
+
+def _invoice_body(
+    record: dict[str, Any],
+    layout: str,
+    body_top: float,
+    right: float,
+    *,
+    page: int,
+    page_count: int,
+    totals: bool,
+) -> list[Line]:
+    """The item table, and the totals block when this is the last page."""
+    get = record.get
+    lines: list[Line] = []
+
     # --- Item table ---------------------------------------------------------
     # Column positions vary by layout; the amount column is right-aligned
     # because that is how every real invoice prints money.
@@ -243,6 +326,19 @@ def invoice_lines(record: dict[str, Any], layout: str = "classic") -> list[Line]
         amount = str(item.get("amount", ""))
         lines.append((amount_x - _text_width(amount, 9), y, amount, 9, False))
         y += 18
+
+    if not totals:
+        # A real continuation page says so, under the last row it carries.
+        lines.append(
+            (
+                MARGIN,
+                y + 18,
+                f"Continued on page {page + 1} of {page_count}",
+                8,
+                False,
+            )
+        )
+        return lines
 
     # --- Totals -------------------------------------------------------------
     y += 14
@@ -285,6 +381,40 @@ def invoice_lines(record: dict[str, Any], layout: str = "classic") -> list[Line]
     return lines
 
 
+#: Item rows that fit below the table header before the page runs out.
+ROWS_PER_PAGE = 18
+
+
+def invoice_pages(
+    record: dict[str, Any], layout: str = "classic", rows_per_page: int = ROWS_PER_PAGE
+) -> list[list[Line]]:
+    """Lay out an invoice as one page, or several when the items do not fit.
+
+    An invoice long enough to need a second page is ordinary, and it is the one
+    shape no single-page corpus can test: page coordinates restart at the top of
+    every page, so anything that groups words by vertical position has to know
+    which page each came from, and a document with one page can never show
+    whether it does.
+    """
+    items = list(record.get("line_items") or [])
+    if len(items) <= rows_per_page:
+        return [invoice_lines(record, layout)]
+
+    chunks = [items[i : i + rows_per_page] for i in range(0, len(items), rows_per_page)]
+    pages: list[list[Line]] = []
+    for index, chunk in enumerate(chunks):
+        pages.append(
+            invoice_lines(
+                {**record, "line_items": chunk},
+                layout,
+                page=index + 1,
+                page_count=len(chunks),
+                totals=index == len(chunks) - 1,
+            )
+        )
+    return pages
+
+
 def write_invoice_pdf(record: dict[str, Any], path: Path | str, layout: str = "classic") -> Path:
     """Render one synthetic invoice record to a PDF with a real text layer."""
-    return write_pdf(invoice_lines(record, layout), path)
+    return write_pdf(invoice_pages(record, layout), path)

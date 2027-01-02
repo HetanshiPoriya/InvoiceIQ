@@ -22,6 +22,12 @@ from invoiceiq.postprocess.line_items import description_span, table_columns, ta
 from invoiceiq.postprocess.normalize import GSTIN_PATTERN, parse_amount
 from invoiceiq.schema import ExtractedField, InvoiceExtraction, LineItem, Source, union_box
 
+# Where the recipient's column sits on a two-column header: the centre of that
+# column, and the centres of every column on the heading line. Rows below are
+# attributed to whichever centre they sit nearest, so a row wider than the
+# heading above it still lands in the right column.
+ColumnAnchor = tuple[float, tuple[float, ...]]
+
 GSTIN_RE = re.compile(r"\b\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b")
 GSTIN_LOOSE_RE = re.compile(
     r"\b[0-9O]{2}[A-Z]{5}[0-9OILSB]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b", re.IGNORECASE
@@ -316,7 +322,7 @@ class RulesEngine(ExtractionEngine):
         # entirely. So when a buyer heading has content to its left, it heads a
         # column, and only words to the right of it belong to the recipient.
         buyer_context = 0
-        buyer_column: tuple[float, float] | None = None  # None: the whole width
+        buyer_column: ColumnAnchor | None = None  # None: the whole width
         for line in lines:
             text = line_text(line)
             lowered = text.lower()
@@ -333,8 +339,8 @@ class RulesEngine(ExtractionEngine):
                 anchor = self._word_containing(line, match.group(0))
                 if anchor is None:
                     continue
-                in_buyer_column = buyer_column is None or (
-                    buyer_column[0] <= anchor.bbox[0] <= buyer_column[1]
+                in_buyer_column = buyer_column is None or any(
+                    anchor is w for w in self._inside_column(line, buyer_column)
                 )
                 found.append((anchor, buyer_context > 0 and in_buyer_column))
 
@@ -362,30 +368,54 @@ class RulesEngine(ExtractionEngine):
             extraction.buyer_gstin = _field([buyer], confidence)
 
     @staticmethod
-    def _inside_column(line: list[Word], column: tuple[float, float] | None) -> list[Word]:
-        """The words of a line that fall inside a column.
+    def _aligned_groups(line: list[Word], anchor: ColumnAnchor) -> list[list[Word]]:
+        """The line's column groups that belong to an anchoring heading.
 
-        With no column - a heading that spans the width - the line is returned
+        Matching on a single x threshold is not enough: columns are not the
+        same width on every row. A supplier address long enough to run past the
+        midpoint between the two headings put its PIN code in the recipient's
+        column, which cost that invoice both its address and its buyer name. So
+        each line is split into its own columns, and each of those groups goes
+        to whichever column of the *heading* line its centre sits closest to.
+        Distance to a centre, rather than a fixed boundary, is what makes this
+        work in either order - the recipient may be the left column or the
+        right one - and what lets a row be wider than the heading above it.
+        """
+        buyer_centre, centres = anchor
+        groups = []
+        for group in split_into_columns(line):
+            centre = (min(w.bbox[0] for w in group) + max(w.bbox[2] for w in group)) / 2
+            nearest = min(centres, key=lambda c: abs(c - centre))
+            if nearest == buyer_centre:
+                groups.append(group)
+        return groups
+
+    @classmethod
+    def _inside_column(cls, line: list[Word], anchor: ColumnAnchor | None) -> list[Word]:
+        """The words of a line that belong to an anchoring heading's column.
+
+        With no anchor - a heading that spans the width - the line is returned
         as it is, so single-column layouts behave exactly as before.
         """
-        if column is None:
+        if anchor is None:
             return list(line)
-        return [w for w in line if column[0] <= w.bbox[0] <= column[1]]
+        return [w for group in cls._aligned_groups(line, anchor) for w in group]
 
-    @staticmethod
-    def _outside_column(line: list[Word], column: tuple[float, float] | None) -> list[Word]:
-        """The words of a line that fall outside a column.
+    @classmethod
+    def _outside_column(cls, line: list[Word], anchor: ColumnAnchor | None) -> list[Word]:
+        """The words of a line that belong to some other column.
 
-        An empty list means the column covers the line, which is how a
+        An empty list means the anchor covers the line, which is how a
         full-width heading is reported.
         """
-        if column is None:
+        if anchor is None:
             return []
-        return [w for w in line if not (column[0] <= w.bbox[0] <= column[1])]
+        inside = {id(w) for w in cls._inside_column(line, anchor)}
+        return [w for w in line if id(w) not in inside]
 
     @staticmethod
-    def _buyer_column(line: list[Word], keywords: tuple[str, ...]) -> tuple[float, float] | None:
-        """Horizontal span of the column a buyer heading opens.
+    def _buyer_column(line: list[Word], keywords: tuple[str, ...]) -> ColumnAnchor | None:
+        """The column a buyer heading opens, as centres of the heading line's columns.
 
         ``None`` means the heading spans the whole width, which is the ordinary
         single-column "Bill To:" at the left margin. When the heading shares its
@@ -416,23 +446,13 @@ class RulesEngine(ExtractionEngine):
             return None  # a single column: the heading spans the line
 
         anchor = line[anchor_index]
-        position = next(
-            (i for i, group in enumerate(groups) if anchor in group),
-            None,
+        centres = tuple(
+            (min(w.bbox[0] for w in group) + max(w.bbox[2] for w in group)) / 2 for group in groups
         )
-        if position is None:  # pragma: no cover - anchor always lies in a group
+        position = next((i for i, group in enumerate(groups) if anchor in group), None)
+        if position is None:  # pragma: no cover - the anchor always lies in a group
             return None
-
-        group = groups[position]
-        low = float("-inf")
-        if position > 0:
-            previous = groups[position - 1]
-            low = (max(w.bbox[2] for w in previous) + min(w.bbox[0] for w in group)) / 2
-        high = float("inf")
-        if position + 1 < len(groups):
-            following = groups[position + 1]
-            high = (max(w.bbox[2] for w in group) + min(w.bbox[0] for w in following)) / 2
-        return low, high
+        return centres[position], centres
 
     @staticmethod
     def _word_containing(line: list[Word], needle: str) -> Word | None:
@@ -600,7 +620,7 @@ class RulesEngine(ExtractionEngine):
         )
         best: tuple[float, list[Word]] | None = None
         buyer_context = 0
-        buyer_column: tuple[float, float] | None = None
+        buyer_column: ColumnAnchor | None = None
         candidates: list[Word] | None = None
 
         for line in lines[:12]:
@@ -719,7 +739,7 @@ class RulesEngine(ExtractionEngine):
         the recipient's block is the supplier's.
         """
         buyer_context = 0
-        buyer_column: tuple[float, float] | None = None
+        buyer_column: ColumnAnchor | None = None
         for line in lines[:14]:
             if line[0].page != 0:
                 continue

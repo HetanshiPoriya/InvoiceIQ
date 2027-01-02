@@ -249,6 +249,7 @@ def test_place_of_supply_inside_a_bill_to_block_does_not_break_it(tmp_path):
 VENDOR_NAME = "APEX PAPER AND SONS"
 BUYER_NAME = "Zenith Retail Private Limited"
 VENDOR_ADDRESS = "12 Industrial Estate, Pune 411001"
+LONG_VENDOR_ADDRESS = "351, Industrial Estate Phase II, Howrah, West Bengal - 221896"
 _TAIL = [
     (40, 130, "Invoice No: AP/2026-27/0042", 9),
     (40, 146, "Date: 18-Jan-2026", 9),
@@ -296,6 +297,18 @@ HEADER_LAYOUTS = {
         (40, 104, f"Bill To: {BUYER_NAME}", 9),
         (40, 120, f"GSTIN: {BUYER}", 9),
     ],
+    # the supplier's address runs past the midpoint between the two headings,
+    # so a single column boundary taken from the heading line put its tail in
+    # the recipient's column: buyer_name came back empty and the address lost
+    # its PIN code. One invoice in 400 was wide enough to hit this.
+    "buyer_right_wide_address": [
+        (40, 50, VENDOR_NAME, 13),
+        (330, 50, "Bill To:", 10),
+        (40, 68, LONG_VENDOR_ADDRESS, 8),
+        (330, 68, BUYER_NAME, 8),
+        (40, 84, f"GSTIN: {VENDOR}", 9),
+        (330, 84, f"GSTIN: {BUYER}", 9),
+    ],
     # an inline label with an unrelated field in the next column along
     "inline_label_with_neighbour": [
         (40, 50, VENDOR_NAME, 13),
@@ -315,9 +328,8 @@ def test_supplier_and_recipient_are_told_apart_in_every_header_layout(tmp_path, 
     from invoiceiq.engines.rules import RulesEngine
     from invoiceiq.ingest import load_document
 
-    lines = HEADER_LAYOUTS[layout] + (
-        _TAIL if layout in {"buyer_right", "buyer_left"} else _TAIL[2:]
-    )
+    two_up = {"buyer_right", "buyer_left", "buyer_right_wide_address"}
+    lines = HEADER_LAYOUTS[layout] + (_TAIL if layout in two_up else _TAIL[2:])
     path = build_pdf(lines, tmp_path / f"{layout}.pdf")
     extraction = RulesEngine().extract(load_document(str(path)).pages)
 
@@ -329,3 +341,7 @@ def test_supplier_and_recipient_are_told_apart_in_every_header_layout(tmp_path, 
     assert value("buyer_gstin") == BUYER
     assert value("vendor_name") == VENDOR_NAME
     assert value("buyer_name") == BUYER_NAME
+    if layout == "buyer_right_wide_address":
+        # the whole address, PIN code included - the column split must follow
+        # the gap on this line, not the one on the heading line above it
+        assert value("vendor_address") == LONG_VENDOR_ADDRESS

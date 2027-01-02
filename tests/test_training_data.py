@@ -173,18 +173,34 @@ def test_end_to_end_dataset_preparation(tmp_path):
     generate.generate(count=4, out_dir=corpus, seed=11)
 
     out = tmp_path / "prepared"
-    assert prepare(corpus, out, limit=4) == 4
+    # limit counts documents; the return counts examples, one per page.
+    examples = prepare(corpus, out, limit=4)
 
     rows = [
         json.loads(line)
         for line in (out / "dataset.jsonl").read_text(encoding="utf-8").splitlines()
         if line
     ]
-    assert len(rows) == 4
+    assert len(rows) == examples
+    assert len({row["document_id"] for row in rows}) == 4
 
     for row in rows:
         assert len(row["words"]) == len(row["tags"]) == len(row["bboxes"])
         assert all(0 <= v <= 1000 for box in row["bboxes"] for v in box)
-        # The fields that are on every invoice must be tagged on every invoice.
-        for label in ("VENDOR_NAME", "VENDOR_GSTIN", "INVOICE_NO", "INVOICE_DATE", "TOTAL"):
+        # The header is reprinted on every page, so it is tagged on every page.
+        for label in ("VENDOR_NAME", "VENDOR_GSTIN", "INVOICE_NO", "INVOICE_DATE"):
             assert f"B-{label}" in row["tags"], f"{label} missing from {row['id']}"
+
+    # The total sits on the last page only - but it must be tagged there, on
+    # every document. Reading page one alone used to leave multi-page invoices
+    # with no total at all, teaching the model that they have none.
+    by_document: dict[str, list[dict]] = {}
+    for row in rows:
+        by_document.setdefault(row["document_id"], []).append(row)
+    for document_id, pages in by_document.items():
+        pages.sort(key=lambda r: r["page"])
+        assert [r["page"] for r in pages] == list(range(1, len(pages) + 1))
+        assert all(r["page_count"] == len(pages) for r in pages)
+        assert "B-TOTAL" in pages[-1]["tags"], f"TOTAL missing from {document_id}"
+        # Each page is paired with its own image, not page one's.
+        assert len({r["id"] for r in pages}) == len(pages)
